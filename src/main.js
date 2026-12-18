@@ -176,7 +176,7 @@ function dashboard() {
     <div class="card"><h2>Projetos com prazo perto</h2>${dueProjects.map(projectItem).join('') || '<p>Nenhum projeto com prazo nos próximos 7 dias.</p>'}</div>
     ${receivable}
     <div class="card"><h2>Projetos recentes</h2>${data.projects.slice().reverse().slice(0, 10).map(p =>
-      `<div class="item"><button type="button" class="linklike" data-open-project="${esc(p.id)}"><b>${esc(p.name)}</b></button><span>${esc(p.kind)} · ${esc(p.tracks)} faixa(s) · ${esc(p.status)} · ${esc(stageOf(p))}</span></div>`).join('') || 'Ainda não há projetos.'}</div>`;
+      `<div class="item"><button type="button" class="linklike" data-open-project="${esc(p.id)}"><b>${esc(p.name)}</b></button><span>${esc(p.kind)}${p.detail ? ' — ' + esc(p.detail) : ''} · ${esc(p.tracks)} faixa(s) · ${esc(p.status)} · ${esc(stageOf(p))}</span></div>`).join('') || 'Ainda não há projetos.'}</div>`;
 }
 
 function clients() {
@@ -192,12 +192,12 @@ function clients() {
 }
 
 const projectItem = p =>
-  `<div class="item ${dueInfo(p.deadline, p.status === 'Concluído' || p.status === 'Arquivado').cls}"><div><button type="button" class="linklike" data-open-project="${esc(p.id)}"><b>${esc(p.name)}</b></button><span>${esc(data.clients.find(c => c.id === p.client_id)?.name || '')} · ${esc(p.kind)} · ${esc(p.tracks)} faixa(s) · ${esc(p.status)} · <b class="stage">${esc(stageOf(p))}</b>${p.deadline ? ' · Prazo: ' + esc(String(p.deadline).slice(0, 10)) : ''}${dueInfo(p.deadline, p.status === 'Concluído' || p.status === 'Arquivado').label}</span></div>
+  `<div class="item ${dueInfo(p.deadline, p.status === 'Concluído' || p.status === 'Arquivado').cls}"><div><button type="button" class="linklike" data-open-project="${esc(p.id)}"><b>${esc(p.name)}</b></button><span>${esc(data.clients.find(c => c.id === p.client_id)?.name || '')} · ${esc(p.kind)}${p.detail ? ' — ' + esc(p.detail) : ''} · ${esc(p.tracks)} faixa(s) · ${esc(p.status)} · <b class="stage">${esc(stageOf(p))}</b>${p.deadline ? ' · Prazo: ' + esc(String(p.deadline).slice(0, 10)) : ''}${dueInfo(p.deadline, p.status === 'Concluído' || p.status === 'Arquivado').label}</span></div>
   <span class="actions"><button class="secondary" data-open-project="${esc(p.id)}">Abrir</button>${canEdit(p) ? `<button class="secondary" data-edit-project="${esc(p.id)}">Editar</button>` : ''}${admin() ? `<button class="danger" data-delete-project="${esc(p.id)}">Apagar</button>` : ''}</span></div>`;
 
 function projects() {
   const list = data.projects.filter(p => matches(searchProjects, p.name,
-    data.clients.find(c => c.id === p.client_id)?.name, p.status, stageOf(p)));
+    data.clients.find(c => c.id === p.client_id)?.name, p.status, stageOf(p), p.detail));
   return `<div class="toolbar"><button data-form="project">+ Novo projeto</button></div>
     ${searchBox('projects', searchProjects, 'Buscar projeto, cliente, status ou etapa...')}
     <div class="card"><h2>Projetos</h2>${list.map(projectItem).join('') || 'Nenhum projeto encontrado.'}</div>`;
@@ -205,7 +205,7 @@ function projects() {
 
 function ongoing() {
   const list = data.projects.filter(p => p.status !== 'Concluído' && p.status !== 'Arquivado'
-    && matches(searchProjects, p.name, data.clients.find(c => c.id === p.client_id)?.name, p.status, stageOf(p)));
+    && matches(searchProjects, p.name, data.clients.find(c => c.id === p.client_id)?.name, p.status, stageOf(p), p.detail));
   const groups = STAGES.map(stage => {
     const inStage = list.filter(p => stageOf(p) === stage);
     return inStage.length ? `<div class="card"><h2>${esc(stage)} (${inStage.length})</h2>${inStage.map(projectItem).join('')}</div>` : '';
@@ -250,7 +250,7 @@ function projectDetail() {
       <p><b>Cliente:</b> ${esc(client?.name || '—')}${client?.contact ? ` · ${esc(client.contact)}` : ''}
         ${waLink(client?.contact, `Olá, ${client?.name || ''}! Aqui é do DR5 Estúdio, sobre o projeto ${p.name}.`)
           ? ` <a class="buttonlike secondary" href="${esc(waLink(client?.contact, `Olá, ${client?.name || ''}! Aqui é do DR5 Estúdio, sobre o projeto ${p.name}.`))}" target="_blank" rel="noopener">WhatsApp</a>` : ''}</p>
-      <p><b>Status:</b> ${esc(p.status)} · <b>Modalidade:</b> ${esc(p.kind)} · <b>Faixas:</b> ${esc(p.tracks)}${p.deadline ? ` · <b>Prazo:</b> ${esc(String(p.deadline).slice(0, 10))}` : ''}${dueInfo(p.deadline, p.status === 'Concluído' || p.status === 'Arquivado').label}</p>
+      <p><b>Status:</b> ${esc(p.status)} · <b>Modalidade:</b> ${esc(p.kind)}${p.detail ? ' — ' + esc(p.detail) : ''} · <b>Faixas:</b> ${esc(p.tracks)}${p.deadline ? ` · <b>Prazo:</b> ${esc(String(p.deadline).slice(0, 10))}` : ''}${dueInfo(p.deadline, p.status === 'Concluído' || p.status === 'Arquivado').label}</p>
       <p><b>Tarefas:</b> ${done} de ${tasks.length} concluída(s)</p>
       <div class="toolbar"><label>Etapa de produção
         <select data-stage-select="${esc(p.id)}">${STAGES.map(s => `<option value="${esc(s)}"${s === stageOf(p) ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select></label>
@@ -695,15 +695,28 @@ function form(what, presetProjectId = '') {
       select('Cliente', 'client_id', opt(data.clients))
       + field('Nome do projeto', 'name')
       + select('Modalidade', 'kind', optionsFrom(PROJECT_KINDS))
+      + `<label>O que é o serviço (opcional)<input name="detail" type="text" list="detailSuggestions" placeholder="Ex.: mixagem, masterização, só edição de voz"></label>
+         <datalist id="detailSuggestions"><option value="Mixagem"></option><option value="Masterização"></option><option value="Mixagem e masterização"></option><option value="Só edição de voz"></option><option value="Captação de voz"></option><option value="Produção completa"></option></datalist>`
       + field('Quantidade de faixas', 'tracks', 'number', 'min="1" max="200" value="15"')
       + field('Valor contratado (R$)', 'contract_amount', 'number', 'min="0" step="0.01" placeholder="Ex.: 3000"')
       + '<small>O valor ficará visível somente no Financeiro do administrador e poderá ser alterado depois.</small>'
       + '<label>Prazo (opcional)<input type="date" name="deadline"></label>',
-      async f => (await db.rpc('create_project_with_amount', {
-        p_client_id: f.get('client_id'), p_name: f.get('name'), p_kind: f.get('kind'),
-        p_tracks: Number(f.get('tracks')), p_deadline: f.get('deadline') || null,
-        p_amount: Number(f.get('contract_amount')),
-      })).error);
+      async f => {
+        const { error } = await db.rpc('create_project_with_amount', {
+          p_client_id: f.get('client_id'), p_name: f.get('name'), p_kind: f.get('kind'),
+          p_tracks: Number(f.get('tracks')), p_deadline: f.get('deadline') || null,
+          p_amount: Number(f.get('contract_amount')),
+        });
+        if (error) return error;
+        const detail = String(f.get('detail') || '').trim();
+        if (detail) {
+          const { data: created } = await db.from('projects').select('id')
+            .eq('client_id', f.get('client_id')).eq('name', f.get('name'))
+            .order('created_at', { ascending: false }).limit(1);
+          if (created?.[0]) await db.from('projects').update({ detail }).eq('id', created[0].id);
+        }
+        return null;
+      });
   }
 
   if (what === 'task') {
@@ -799,6 +812,8 @@ function editProject(id) {
     select('Cliente', 'client_id', opt(data.clients, 'id', 'name', p.client_id))
     + field('Nome do projeto', 'name', 'text', `value="${esc(p.name)}"`)
     + select('Modalidade', 'kind', optionsFrom(PROJECT_KINDS, p.kind || ''))
+    + `<label>O que é o serviço (opcional)<input name="detail" type="text" list="detailSuggestions" value="${esc(p.detail || '')}" placeholder="Ex.: mixagem, masterização, só edição de voz"></label>
+       <datalist id="detailSuggestions"><option value="Mixagem"></option><option value="Masterização"></option><option value="Mixagem e masterização"></option><option value="Só edição de voz"></option><option value="Captação de voz"></option><option value="Produção completa"></option></datalist>`
     + field('Quantidade de faixas', 'tracks', 'number', `min="1" max="200" value="${esc(p.tracks ?? '')}"`)
     + select('Status', 'status', optionsFrom(PROJECT_STATUSES, p.status || ''))
     + select('Etapa de produção', 'stage', optionsFrom(STAGES, stageOf(p)))
@@ -807,11 +822,11 @@ function editProject(id) {
       const row = {
         client_id: f.get('client_id'), name: f.get('name'), kind: f.get('kind'),
         tracks: Number(f.get('tracks')), status: f.get('status'),
-        deadline: f.get('deadline') || null, stage: f.get('stage'),
+        deadline: f.get('deadline') || null, stage: f.get('stage'), detail: f.get('detail') || '',
       };
       const first = await db.from('projects').update(row).eq('id', p.id);
       if (!first.error) return null;
-      const { stage, ...withoutStage } = row;
+      const { stage, detail, ...withoutStage } = row;
       return (await db.from('projects').update(withoutStage).eq('id', p.id)).error;
     });
 }
