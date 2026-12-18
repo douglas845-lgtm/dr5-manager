@@ -12,3 +12,13 @@ button.linklike b{color:#e6b45c}
 
 a.buttonlike{display:inline-block;background:#e8b85c;color:#15202c;padding:10px 15px;border-radius:8px;font-weight:700;text-decoration:none}
 a.buttonlike.secondary{background:#30415b;color:#e4ebf7}
+
+input.search{max-width:520px}
+.item.overdue{border-left:4px solid #ff5f73;padding-left:10px}
+.item.due-soon{border-left:4px solid #e6b45c;padding-left:10px}
+.stage{color:#e6b45c}
+.stage-track{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.stage-track span{border:1px solid #43536b;border-radius:999px;padding:5px 10px;color:#8291a5;font-size:12px}
+.stage-track span.on{background:#e8b85c;color:#15202c;border-color:#e8b85c;font-weight:700}
+.card.today{border-color:#e6b45c}
+textarea{display:block;width:100%;margin-top:5px;border:1px solid #43536b;border-radius:8px;padding:11px;background:#111b2a;color:white}

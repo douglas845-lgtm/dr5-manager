@@ -12,6 +12,38 @@ let receiptsReady = false;
 let selectedProjectId = '';
 let financePid = '';
 let backTab = 'projects';
+let searchClients = '', searchProjects = '', searchTasks = '', taskAssigneeFilter = '';
+let agendaView = 'list', weekOffset = 0;
+const STAGES = ['Produção', 'Captação', 'Edição', 'Afinação', 'Mixagem', 'Masterização', 'Entregue'];
+const stageOf = p => STAGES.includes(p?.stage) ? p.stage : 'Produção';
+const norm = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const matches = (q, ...parts) => !q || parts.some(x => norm(x).includes(norm(q)));
+const phoneDigits = contact => {
+  let d = String(contact ?? '').replace(/\D/g, '');
+  if (d.length === 10 || d.length === 11) d = '55' + d;
+  return d.length >= 12 ? d : '';
+};
+const waLink = (contact, msg) => {
+  const d = phoneDigits(contact);
+  return d ? `https://wa.me/${d}?text=${encodeURIComponent(msg)}` : '';
+};
+const dueInfo = (deadline, done) => {
+  if (!deadline || done) return { cls: '', label: '' };
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const due = new Date(String(deadline).slice(0, 10) + 'T00:00:00');
+  const days = Math.round((due - today) / 86400000);
+  if (days < 0) return { cls: 'overdue', label: ` · ⚠ atrasado há ${-days} dia(s)` };
+  if (days === 0) return { cls: 'due-soon', label: ' · vence hoje' };
+  if (days <= 3) return { cls: 'due-soon', label: ` · vence em ${days} dia(s)` };
+  return { cls: '', label: '' };
+};
+const searchBox = (key, value, placeholder) =>
+  `<div class="toolbar"><input class="search" type="search" data-search="${key}" value="${esc(value)}" placeholder="${placeholder}"></div>`;
+const taskItem = x => {
+  const due = dueInfo(x.deadline, x.status === 'Concluída');
+  return `<div class="item ${due.cls}"><div><b>${esc(x.title)}</b><span>${esc(project(x.project_id))} · ${esc(name(x.assignee))} · ${esc(x.status)}${x.deadline ? ' · ' + esc(String(x.deadline).slice(0, 10)) : ''}${due.label}</span></div>
+  <span class="actions">${admin() || x.assignee === me.id ? `<button class="secondary" data-update-task="${esc(x.id)}">Atualizar</button>` : ''}${admin() ? `<button class="danger" data-delete-task="${esc(x.id)}">Apagar</button>` : ''}</span></div>`;
+};
 
 const esc = x => String(x ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const cash = n => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number(n) || 0);
@@ -108,6 +140,25 @@ function dashboard() {
   const ongoing = data.projects.filter(p => p.status !== 'Concluído' && p.status !== 'Arquivado').length;
   const pending = data.tasks.filter(t => t.status !== 'Concluída').length;
   const b = data.bookings.filter(x => x.starts_at >= new Date().toISOString()).length;
+  const startOfDay = offset => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + offset); return d; };
+  const dayBookings = offset => data.bookings
+    .filter(x => new Date(x.starts_at) >= startOfDay(offset) && new Date(x.starts_at) < startOfDay(offset + 1))
+    .sort((a, b2) => a.starts_at.localeCompare(b2.starts_at));
+  const today = dayBookings(0), tomorrow = dayBookings(1);
+  const dueTasks = data.tasks
+    .filter(x => x.status !== 'Concluída' && x.deadline && new Date(String(x.deadline).slice(0, 10) + 'T00:00:00') <= startOfDay(3))
+    .sort((a, b2) => String(a.deadline).localeCompare(String(b2.deadline)));
+  const dueProjects = data.projects
+    .filter(p => p.status !== 'Concluído' && p.status !== 'Arquivado' && p.deadline
+      && new Date(String(p.deadline).slice(0, 10) + 'T00:00:00') <= startOfDay(7))
+    .sort((a, b2) => String(a.deadline).localeCompare(String(b2.deadline)));
+  let receivable = '';
+  if (admin()) {
+    const totalContract = data.project_finance.reduce((s, f) => s + Number(f.contract_amount || 0), 0);
+    const totalReceived = data.project_receipts.filter(r => r.received).reduce((s, r) => s + Number(r.amount), 0);
+    receivable = `<div class="card"><h2>A receber</h2><p><b>${cash(totalContract - totalReceived)}</b> restantes de ${cash(totalContract)} contratados · ${cash(totalReceived)} já recebidos.</p></div>`;
+  }
+  const sessionList = list => list.map(bookingItem).join('') || '<p>Nenhuma sessão.</p>';
   return `<div class="toolbar">
       <button data-form="project">+ Novo projeto</button>
       ${admin() ? '<button data-form="task">+ Nova tarefa</button>' : ''}
@@ -119,29 +170,49 @@ function dashboard() {
     <button type="button" class="card stat-card" data-tab="tasks"><b>${pending}</b><span>Tarefas pendentes</span><small>Toque para abrir ›</small></button>
     <button type="button" class="card stat-card" data-tab="bookings"><b>${b}</b><span>Reservas futuras</span><small>Toque para abrir ›</small></button>
     <button type="button" class="card stat-card" data-tab="rooms"><b>${data.rooms.length}</b><span>Salas cadastradas</span><small>Toque para abrir ›</small></button></div>
+    <div class="card"><h2>Hoje no estúdio</h2>${sessionList(today)}</div>
+    <div class="card"><h2>Amanhã</h2>${sessionList(tomorrow)}</div>
+    <div class="card"><h2>Tarefas vencendo</h2>${dueTasks.map(taskItem).join('') || '<p>Nenhuma tarefa vencendo nos próximos dias.</p>'}</div>
+    <div class="card"><h2>Projetos com prazo perto</h2>${dueProjects.map(projectItem).join('') || '<p>Nenhum projeto com prazo nos próximos 7 dias.</p>'}</div>
+    ${receivable}
     <div class="card"><h2>Projetos recentes</h2>${data.projects.slice().reverse().slice(0, 10).map(p =>
-      `<div class="item"><button type="button" class="linklike" data-open-project="${esc(p.id)}"><b>${esc(p.name)}</b></button><span>${esc(p.kind)} · ${esc(p.tracks)} faixa(s) · ${esc(p.status)}</span></div>`).join('') || 'Ainda não há projetos.'}</div>`;
+      `<div class="item"><button type="button" class="linklike" data-open-project="${esc(p.id)}"><b>${esc(p.name)}</b></button><span>${esc(p.kind)} · ${esc(p.tracks)} faixa(s) · ${esc(p.status)} · ${esc(stageOf(p))}</span></div>`).join('') || 'Ainda não há projetos.'}</div>`;
 }
 
 function clients() {
+  const list = data.clients.filter(c => matches(searchClients, c.name, c.contact));
   return `<div class="toolbar"><button data-form="client">+ Novo cliente</button></div>
-    <div class="card"><h2>Clientes</h2>${data.clients.map(c =>
-      `<div class="item"><div><b>${esc(c.name)}</b><span>${esc(c.contact)} · cadastrado por ${esc(name(c.created_by))}</span></div>
-      ${canEdit(c) ? `<span class="actions"><button class="secondary" data-edit-client="${esc(c.id)}">Editar</button><button class="danger" data-delete-client="${esc(c.id)}">Apagar</button></span>` : ''}</div>`).join('') || 'Nenhum cliente cadastrado.'}</div>`;
+    ${searchBox('clients', searchClients, 'Buscar cliente pelo nome ou contato...')}
+    <div class="card"><h2>Clientes</h2>${list.map(c => {
+      const wa = waLink(c.contact, `Olá, ${c.name}! Aqui é do DR5 Estúdio.`);
+      return `<div class="item"><div><b>${esc(c.name)}</b><span>${esc(c.contact)} · cadastrado por ${esc(name(c.created_by))}</span></div>
+      <span class="actions">${wa ? `<a class="buttonlike secondary" href="${esc(wa)}" target="_blank" rel="noopener">WhatsApp</a>` : ''}
+      ${canEdit(c) ? `<button class="secondary" data-edit-client="${esc(c.id)}">Editar</button><button class="danger" data-delete-client="${esc(c.id)}">Apagar</button>` : ''}</span></div>`;
+    }).join('') || 'Nenhum cliente encontrado.'}</div>`;
 }
 
 const projectItem = p =>
-  `<div class="item"><div><button type="button" class="linklike" data-open-project="${esc(p.id)}"><b>${esc(p.name)}</b></button><span>${esc(data.clients.find(c => c.id === p.client_id)?.name || '')} · ${esc(p.kind)} · ${esc(p.tracks)} faixa(s) · ${esc(p.status)}${p.deadline ? ' · Prazo: ' + esc(p.deadline) : ''}</span></div>
+  `<div class="item ${dueInfo(p.deadline, p.status === 'Concluído' || p.status === 'Arquivado').cls}"><div><button type="button" class="linklike" data-open-project="${esc(p.id)}"><b>${esc(p.name)}</b></button><span>${esc(data.clients.find(c => c.id === p.client_id)?.name || '')} · ${esc(p.kind)} · ${esc(p.tracks)} faixa(s) · ${esc(p.status)} · <b class="stage">${esc(stageOf(p))}</b>${p.deadline ? ' · Prazo: ' + esc(String(p.deadline).slice(0, 10)) : ''}${dueInfo(p.deadline, p.status === 'Concluído' || p.status === 'Arquivado').label}</span></div>
   <span class="actions"><button class="secondary" data-open-project="${esc(p.id)}">Abrir</button>${canEdit(p) ? `<button class="secondary" data-edit-project="${esc(p.id)}">Editar</button>` : ''}${admin() ? `<button class="danger" data-delete-project="${esc(p.id)}">Apagar</button>` : ''}</span></div>`;
 
 function projects() {
+  const list = data.projects.filter(p => matches(searchProjects, p.name,
+    data.clients.find(c => c.id === p.client_id)?.name, p.status, stageOf(p)));
   return `<div class="toolbar"><button data-form="project">+ Novo projeto</button></div>
-    <div class="card"><h2>Projetos</h2>${data.projects.map(projectItem).join('') || 'Nenhum projeto cadastrado.'}</div>`;
+    ${searchBox('projects', searchProjects, 'Buscar projeto, cliente, status ou etapa...')}
+    <div class="card"><h2>Projetos</h2>${list.map(projectItem).join('') || 'Nenhum projeto encontrado.'}</div>`;
 }
 
 function ongoing() {
-  const list = data.projects.filter(p => p.status !== 'Concluído' && p.status !== 'Arquivado');
-  return `<div class="card"><h2>Projetos em andamento (${list.length})</h2>${list.map(projectItem).join('') || 'Nenhum projeto em andamento.'}</div>`;
+  const list = data.projects.filter(p => p.status !== 'Concluído' && p.status !== 'Arquivado'
+    && matches(searchProjects, p.name, data.clients.find(c => c.id === p.client_id)?.name, p.status, stageOf(p)));
+  const groups = STAGES.map(stage => {
+    const inStage = list.filter(p => stageOf(p) === stage);
+    return inStage.length ? `<div class="card"><h2>${esc(stage)} (${inStage.length})</h2>${inStage.map(projectItem).join('')}</div>` : '';
+  }).join('');
+  return `${searchBox('projects', searchProjects, 'Buscar projeto, cliente ou etapa...')}
+    <div class="card"><h2>Projetos em andamento (${list.length})</h2><p>Organizados por etapa de produção. Abra um projeto para avançar a etapa.</p></div>
+    ${groups || '<div class="card">Nenhum projeto em andamento.</div>'}`;
 }
 
 function projectDetail() {
@@ -167,21 +238,40 @@ function projectDetail() {
         <div class="card"><b>${cash(contract - received)}</b><span>Restante a receber</span></div>
         <div class="card"><b>${cash(contract - costs)}</b><span>Margem estimada</span></div>
       </div>
-      <button data-open-finance="${esc(p.id)}">Abrir financeiro completo</button></div>`;
+      <div class="toolbar"><button data-open-finance="${esc(p.id)}">Abrir financeiro completo</button>
+      ${contract - received > 0 && waLink(client?.contact, `Olá, ${client?.name || ''}! Aqui é do DR5 Estúdio. Sobre o projeto ${p.name}, resta ${cash(contract - received)} a receber. Qualquer dúvida me chama por aqui.`)
+        ? `<a class="buttonlike secondary" href="${esc(waLink(client?.contact, `Olá, ${client?.name || ''}! Aqui é do DR5 Estúdio. Sobre o projeto ${p.name}, resta ${cash(contract - received)} a receber. Qualquer dúvida me chama por aqui.`))}" target="_blank" rel="noopener">Cobrar restante no WhatsApp</a>` : ''}
+      </div></div>`;
   }
   return `<div class="toolbar"><button class="secondary" data-back="1">‹ Voltar</button>
       ${canEdit(p) ? `<button class="secondary" data-edit-project="${esc(p.id)}">Editar projeto</button>` : ''}
       ${admin() ? `<button class="danger" data-delete-project="${esc(p.id)}">Apagar</button>` : ''}</div>
     <div class="card"><h2>${esc(p.name)}</h2>
-      <p><b>Cliente:</b> ${esc(client?.name || '—')}${client?.contact ? ` · ${esc(client.contact)}` : ''}</p>
-      <p><b>Status:</b> ${esc(p.status)} · <b>Modalidade:</b> ${esc(p.kind)} · <b>Faixas:</b> ${esc(p.tracks)}${p.deadline ? ` · <b>Prazo:</b> ${esc(p.deadline)}` : ''}</p>
-      <p><b>Tarefas:</b> ${done} de ${tasks.length} concluída(s)</p></div>
+      <p><b>Cliente:</b> ${esc(client?.name || '—')}${client?.contact ? ` · ${esc(client.contact)}` : ''}
+        ${waLink(client?.contact, `Olá, ${client?.name || ''}! Aqui é do DR5 Estúdio, sobre o projeto ${p.name}.`)
+          ? ` <a class="buttonlike secondary" href="${esc(waLink(client?.contact, `Olá, ${client?.name || ''}! Aqui é do DR5 Estúdio, sobre o projeto ${p.name}.`))}" target="_blank" rel="noopener">WhatsApp</a>` : ''}</p>
+      <p><b>Status:</b> ${esc(p.status)} · <b>Modalidade:</b> ${esc(p.kind)} · <b>Faixas:</b> ${esc(p.tracks)}${p.deadline ? ` · <b>Prazo:</b> ${esc(String(p.deadline).slice(0, 10))}` : ''}${dueInfo(p.deadline, p.status === 'Concluído' || p.status === 'Arquivado').label}</p>
+      <p><b>Tarefas:</b> ${done} de ${tasks.length} concluída(s)</p>
+      <div class="toolbar"><label>Etapa de produção
+        <select data-stage-select="${esc(p.id)}">${STAGES.map(s => `<option value="${esc(s)}"${s === stageOf(p) ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select></label>
+        ${STAGES.indexOf(stageOf(p)) < STAGES.length - 1
+          ? `<button data-advance-stage="${esc(p.id)}">Avançar para ${esc(STAGES[STAGES.indexOf(stageOf(p)) + 1])} ›</button>` : '<b>Projeto entregue ✓</b>'}
+      </div>
+      <div class="stage-track">${STAGES.map(s => `<span class="${STAGES.indexOf(s) <= STAGES.indexOf(stageOf(p)) ? 'on' : ''}">${esc(s)}</span>`).join('')}</div>
+    </div>
+    <div class="card"><h2>Links do projeto</h2>
+      ${String(p.links || '').split('\n').filter(Boolean).map(line => {
+        const [label, url] = line.includes('|') ? line.split('|').map(x => x.trim()) : [line.trim(), line.trim()];
+        const href = /^https?:\/\//i.test(url) ? url : 'https://' + url;
+        return `<div class="item"><a href="${esc(href)}" target="_blank" rel="noopener">${esc(label)}</a></div>`;
+      }).join('') || '<p>Nenhum link salvo. Cole abaixo os links do Drive, WeTransfer, mixagens...</p>'}
+      <label>Um link por linha. Se quiser, escreva: nome | endereço
+        <textarea id="projectLinks" rows="4" placeholder="Stems | https://...&#10;Mix v1 | https://...">${esc(p.links || '')}</textarea></label>
+      <div class="toolbar"><button data-save-links="${esc(p.id)}">Salvar links</button></div>
+    </div>
     <div class="card"><h2>Tarefas do projeto</h2>
       ${admin() ? `<div class="toolbar"><button data-form="task" data-project="${esc(p.id)}">+ Nova tarefa neste projeto</button></div>` : ''}
-      ${tasks.map(x =>
-      `<div class="item"><div><b>${esc(x.title)}</b><span>${esc(name(x.assignee))} · ${esc(x.status)}${x.deadline ? ' · ' + esc(x.deadline) : ''}</span></div>
-      <span class="actions">${admin() || x.assignee === me.id ? `<button class="secondary" data-update-task="${esc(x.id)}">Atualizar</button>` : ''}${admin() ? `<button class="danger" data-delete-task="${esc(x.id)}">Apagar</button>` : ''}</span></div>`).join('')
-      || 'Nenhuma tarefa neste projeto.'}</div>
+      ${tasks.map(taskItem).join('') || 'Nenhuma tarefa neste projeto.'}</div>
     <div class="card"><h2>Sessões e reservas</h2>
       <div class="toolbar"><button data-form="booking" data-project="${esc(p.id)}">+ Nova reserva neste projeto</button></div>
       ${bookings.map(bookingItem).join('') || 'Nenhuma reserva neste projeto.'}</div>
@@ -189,10 +279,16 @@ function projectDetail() {
 }
 
 function tasks() {
+  const list = data.tasks.filter(x =>
+    (!taskAssigneeFilter || String(x.assignee) === String(taskAssigneeFilter))
+    && matches(searchTasks, x.title, project(x.project_id), name(x.assignee), x.status));
   return `${admin() ? '<div class="toolbar"><button data-form="task">+ Distribuir tarefa</button></div>' : ''}
-    <div class="card"><h2>Tarefas — todos visualizam</h2>${data.tasks.map(t =>
-      `<div class="item"><div><b>${esc(t.title)}</b><span>${esc(project(t.project_id))} · ${esc(name(t.assignee))} · ${esc(t.status)}${t.deadline ? ' · ' + esc(t.deadline) : ''}</span></div>
-      <span class="actions">${admin() || t.assignee === me.id ? `<button class="secondary" data-update-task="${esc(t.id)}">Atualizar</button>` : ''}${admin() ? `<button class="danger" data-delete-task="${esc(t.id)}">Apagar</button>` : ''}</span></div>`).join('') || 'Nenhuma tarefa cadastrada.'}</div>`;
+    ${searchBox('tasks', searchTasks, 'Buscar tarefa, projeto ou pessoa...')}
+    <div class="toolbar"><label>Responsável
+      <select data-task-assignee="1"><option value="">Todos</option>
+      ${data.profiles.map(pr => `<option value="${esc(pr.id)}"${String(pr.id) === String(taskAssigneeFilter) ? ' selected' : ''}>${esc(pr.display_name)}</option>`).join('')}
+      </select></label></div>
+    <div class="card"><h2>Tarefas — todos visualizam</h2>${list.map(taskItem).join('') || 'Nenhuma tarefa encontrada.'}</div>`;
 }
 
 const gcalDate = d => new Date(d).toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z';
@@ -211,6 +307,9 @@ const bookingItem = b =>
   `<div class="item"><div><b>${esc(bookingTitle(b))}</b>
   <span>${short(b.starts_at)} até ${short(b.ends_at)} · ${esc(name(b.professional_id))} · ${esc(project(b.project_id))}</span></div>
   <span class="actions"><a class="buttonlike secondary" href="${esc(googleCalendarLink(b))}" target="_blank" rel="noopener">Google Agenda</a>
+  ${(() => { const c = data.clients.find(x => x.id === data.projects.find(p => p.id === b.project_id)?.client_id);
+    const wa = waLink(c?.contact, `Olá, ${c?.name || ''}! Aqui é do DR5 Estúdio, confirmando nossa sessão ${short(b.starts_at)}: ${b.service}. Te esperamos!`);
+    return wa ? `<a class="buttonlike secondary" href="${esc(wa)}" target="_blank" rel="noopener">Lembrar no WhatsApp</a>` : ''; })()}
   ${canEdit(b) ? `<button class="secondary" data-edit-booking="${esc(b.id)}">Editar</button><button class="danger" data-cancel="${esc(b.id)}">Cancelar</button>` : ''}</span></div>`;
 
 function downloadIcs() {
@@ -232,8 +331,30 @@ function downloadIcs() {
 }
 
 function bookings() {
-  return `<div class="toolbar"><button data-form="booking">+ Nova reserva</button>
-    <button class="secondary" data-download-ics="1">Baixar agenda (.ics)</button></div>
+  const toolbar = `<div class="toolbar"><button data-form="booking">+ Nova reserva</button>
+    <button class="secondary" data-agenda-view="list">Lista</button>
+    <button class="secondary" data-agenda-view="week">Semana</button>
+    <button class="secondary" data-download-ics="1">Baixar agenda (.ics)</button></div>`;
+  if (agendaView === 'week') {
+    const monday = new Date(); monday.setHours(0, 0, 0, 0);
+    monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7) + weekOffset * 7);
+    const days = Array.from({ length: 7 }, (_, i) => {
+      const day = new Date(monday); day.setDate(day.getDate() + i);
+      const next = new Date(day); next.setDate(next.getDate() + 1);
+      const list = data.bookings
+        .filter(b => new Date(b.starts_at) >= day && new Date(b.starts_at) < next)
+        .sort((a, b) => a.starts_at.localeCompare(b.starts_at));
+      const label = day.toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: '2-digit' });
+      const isToday = day.toDateString() === new Date().toDateString();
+      return `<div class="card ${isToday ? 'today' : ''}"><h2>${esc(label)}${isToday ? ' · hoje' : ''}</h2>${list.map(bookingItem).join('') || '<p>Livre.</p>'}</div>`;
+    }).join('');
+    return `${toolbar}
+      <div class="toolbar"><button class="secondary" data-week="-1">‹ Semana anterior</button>
+      <button class="secondary" data-week="0">Esta semana</button>
+      <button class="secondary" data-week="1">Próxima semana ›</button></div>
+      ${days}`;
+  }
+  return `${toolbar}
     <div class="card"><h2>Agenda compartilhada</h2><p>Toque em <b>Google Agenda</b> numa reserva para adicioná-la à sua agenda do Google, ou baixe o arquivo .ics com todas as reservas futuras e importe no Google Agenda.</p>
     ${data.bookings.slice().sort((a, b) => a.starts_at.localeCompare(b.starts_at)).map(bookingItem).join('') || 'Sem reservas.'}</div>`;
 }
@@ -374,6 +495,38 @@ function render() {
   document.querySelectorAll('[data-edit-booking]').forEach(e => e.onclick = () => editBooking(e.dataset.editBooking));
   document.querySelectorAll('[data-cancel]').forEach(e => e.onclick = () => cancelBooking(e.dataset.cancel));
   document.querySelectorAll('[data-download-ics]').forEach(e => e.onclick = () => downloadIcs());
+  document.querySelectorAll('[data-search]').forEach(e => e.oninput = () => {
+    const key = e.dataset.search, value = e.value, pos = e.selectionStart;
+    if (key === 'clients') searchClients = value;
+    if (key === 'projects') searchProjects = value;
+    if (key === 'tasks') searchTasks = value;
+    render();
+    const input = document.querySelector(`[data-search="${key}"]`);
+    if (input) { input.focus(); input.setSelectionRange(pos, pos); }
+  });
+  document.querySelectorAll('[data-task-assignee]').forEach(e => e.onchange = () => { taskAssigneeFilter = e.value; render(); });
+  document.querySelectorAll('[data-agenda-view]').forEach(e => e.onclick = () => { agendaView = e.dataset.agendaView; render(); });
+  document.querySelectorAll('[data-week]').forEach(e => e.onclick = () => {
+    weekOffset = e.dataset.week === '0' ? 0 : weekOffset + Number(e.dataset.week);
+    render();
+  });
+  const saveStage = async (id, stage) => {
+    const { error } = await db.from('projects').update({ stage }).eq('id', id);
+    if (error) return alert('Não foi possível salvar a etapa. Rode o comando de criação das colunas stage/links no SQL Editor do Supabase. (' + (error.message || 'erro') + ')');
+    await refresh();
+  };
+  document.querySelectorAll('[data-stage-select]').forEach(e => e.onchange = () => saveStage(e.dataset.stageSelect, e.value));
+  document.querySelectorAll('[data-advance-stage]').forEach(e => e.onclick = () => {
+    const p = data.projects.find(x => String(x.id) === e.dataset.advanceStage);
+    const next = STAGES[STAGES.indexOf(stageOf(p)) + 1];
+    if (next) saveStage(p.id, next);
+  });
+  document.querySelectorAll('[data-save-links]').forEach(e => e.onclick = async () => {
+    const links = document.querySelector('#projectLinks')?.value || '';
+    const { error } = await db.from('projects').update({ links }).eq('id', e.dataset.saveLinks);
+    if (error) return alert('Não foi possível salvar os links. Rode o comando de criação das colunas stage/links no SQL Editor do Supabase. (' + (error.message || 'erro') + ')');
+    await refresh();
+  });
   if (tab === 'finance') {
     const sel = document.querySelector('#financeProject');
     sel.onchange = () => { financePid = sel.value; showFinance(sel.value); };
@@ -588,12 +741,19 @@ function editProject(id) {
     + select('Modalidade', 'kind', optionsFrom(PROJECT_KINDS, p.kind || ''))
     + field('Quantidade de faixas', 'tracks', 'number', `min="1" max="200" value="${esc(p.tracks ?? '')}"`)
     + select('Status', 'status', optionsFrom(PROJECT_STATUSES, p.status || ''))
+    + select('Etapa de produção', 'stage', optionsFrom(STAGES, stageOf(p)))
     + `<label>Prazo (opcional)<input type="date" name="deadline" value="${esc(String(p.deadline || '').slice(0, 10))}"></label>`,
-    async f => (await db.from('projects').update({
-      client_id: f.get('client_id'), name: f.get('name'), kind: f.get('kind'),
-      tracks: Number(f.get('tracks')), status: f.get('status'),
-      deadline: f.get('deadline') || null,
-    }).eq('id', p.id)).error);
+    async f => {
+      const row = {
+        client_id: f.get('client_id'), name: f.get('name'), kind: f.get('kind'),
+        tracks: Number(f.get('tracks')), status: f.get('status'),
+        deadline: f.get('deadline') || null, stage: f.get('stage'),
+      };
+      const first = await db.from('projects').update(row).eq('id', p.id);
+      if (!first.error) return null;
+      const { stage, ...withoutStage } = row;
+      return (await db.from('projects').update(withoutStage).eq('id', p.id)).error;
+    });
 }
 
 async function updateTask(id) {
