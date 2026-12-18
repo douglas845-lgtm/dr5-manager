@@ -108,7 +108,13 @@ function dashboard() {
   const ongoing = data.projects.filter(p => p.status !== 'Concluído' && p.status !== 'Arquivado').length;
   const pending = data.tasks.filter(t => t.status !== 'Concluída').length;
   const b = data.bookings.filter(x => x.starts_at >= new Date().toISOString()).length;
-  return `<div class="stats">
+  return `<div class="toolbar">
+      <button data-form="project">+ Novo projeto</button>
+      ${admin() ? '<button data-form="task">+ Nova tarefa</button>' : ''}
+      <button data-form="booking">+ Nova reserva</button>
+      <button data-form="client">+ Novo cliente</button>
+    </div>
+    <div class="stats">
     <button type="button" class="card stat-card" data-tab="ongoing"><b>${ongoing}</b><span>Projetos abertos</span><small>Toque para abrir ›</small></button>
     <button type="button" class="card stat-card" data-tab="tasks"><b>${pending}</b><span>Tarefas pendentes</span><small>Toque para abrir ›</small></button>
     <button type="button" class="card stat-card" data-tab="bookings"><b>${b}</b><span>Reservas futuras</span><small>Toque para abrir ›</small></button>
@@ -170,11 +176,15 @@ function projectDetail() {
       <p><b>Cliente:</b> ${esc(client?.name || '—')}${client?.contact ? ` · ${esc(client.contact)}` : ''}</p>
       <p><b>Status:</b> ${esc(p.status)} · <b>Modalidade:</b> ${esc(p.kind)} · <b>Faixas:</b> ${esc(p.tracks)}${p.deadline ? ` · <b>Prazo:</b> ${esc(p.deadline)}` : ''}</p>
       <p><b>Tarefas:</b> ${done} de ${tasks.length} concluída(s)</p></div>
-    <div class="card"><h2>Tarefas do projeto</h2>${tasks.map(x =>
+    <div class="card"><h2>Tarefas do projeto</h2>
+      ${admin() ? `<div class="toolbar"><button data-form="task" data-project="${esc(p.id)}">+ Nova tarefa neste projeto</button></div>` : ''}
+      ${tasks.map(x =>
       `<div class="item"><div><b>${esc(x.title)}</b><span>${esc(name(x.assignee))} · ${esc(x.status)}${x.deadline ? ' · ' + esc(x.deadline) : ''}</span></div>
       <span class="actions">${admin() || x.assignee === me.id ? `<button class="secondary" data-update-task="${esc(x.id)}">Atualizar</button>` : ''}${admin() ? `<button class="danger" data-delete-task="${esc(x.id)}">Apagar</button>` : ''}</span></div>`).join('')
       || 'Nenhuma tarefa neste projeto.'}</div>
-    <div class="card"><h2>Sessões e reservas</h2>${bookings.map(b =>
+    <div class="card"><h2>Sessões e reservas</h2>
+      <div class="toolbar"><button data-form="booking" data-project="${esc(p.id)}">+ Nova reserva neste projeto</button></div>
+      ${bookings.map(b =>
       `<div class="item"><div><b>${esc(data.rooms.find(r => r.id === b.room_id)?.name || 'Sala')} · ${esc(b.service)}</b>
       <span>${short(b.starts_at)} até ${short(b.ends_at)} · ${esc(name(b.professional_id))}</span></div>
       ${canEdit(b) ? `<span class="actions"><button class="secondary" data-edit-booking="${esc(b.id)}">Editar</button><button class="danger" data-cancel="${esc(b.id)}">Cancelar</button></span>` : ''}</div>`).join('')
@@ -324,7 +334,7 @@ function render() {
     tab = 'finance';
     render();
   });
-  document.querySelectorAll('[data-form]').forEach(e => e.onclick = () => form(e.dataset.form));
+  document.querySelectorAll('[data-form]').forEach(e => e.onclick = () => form(e.dataset.form, e.dataset.project || ''));
   document.querySelectorAll('[data-edit-client]').forEach(e => e.onclick = () => editClient(e.dataset.editClient));
   document.querySelectorAll('[data-delete-client]').forEach(e => e.onclick = () => deleteClient(e.dataset.deleteClient));
   document.querySelectorAll('[data-edit-project]').forEach(e => e.onclick = () => editProject(e.dataset.editProject));
@@ -429,7 +439,7 @@ async function saveBooking(f, id = null) {
   return error;
 }
 
-function form(what) {
+function form(what, presetProjectId = '') {
   if (what === 'client') return modal('Novo cliente',
     field('Artista / cliente', 'name') + '<label>Contato<input name="contact" type="text"></label>',
     async f => (await db.from('clients').insert({ name: f.get('name'), contact: f.get('contact') || '', created_by: me.id })).error);
@@ -455,7 +465,7 @@ function form(what) {
     if (!admin()) return;
     if (!data.projects.length) return alert('Cadastre um projeto primeiro.');
     return modal('Distribuir tarefa',
-      select('Projeto', 'project_id', opt(data.projects))
+      select('Projeto', 'project_id', opt(data.projects, 'id', 'name', presetProjectId))
       + field('Atividade', 'title')
       + select('Responsável', 'assignee',
           '<option value="">Não atribuído</option>' + opt(data.profiles, 'id', 'display_name'), false)
@@ -469,7 +479,7 @@ function form(what) {
       })).error);
   }
 
-  if (what === 'booking') return modal('Agendar sala', bookingFields(), f => saveBooking(f));
+  if (what === 'booking') return modal('Agendar sala', bookingFields({ project_id: presetProjectId }), f => saveBooking(f));
 }
 
 function editClient(id) {
