@@ -193,7 +193,7 @@ function clients() {
 
 const projectItem = p =>
   `<div class="item ${dueInfo(p.deadline, p.status === 'Concluído' || p.status === 'Arquivado').cls}"><div><button type="button" class="linklike" data-open-project="${esc(p.id)}"><b>${esc(p.name)}</b></button><span>${esc(data.clients.find(c => c.id === p.client_id)?.name || '')} · ${esc(p.kind)}${p.detail ? ' — ' + esc(p.detail) : ''} · ${esc(p.tracks)} faixa(s) · ${esc(p.status)} · <b class="stage">${esc(stageOf(p))}</b>${p.deadline ? ' · Prazo: ' + esc(String(p.deadline).slice(0, 10)) : ''}${dueInfo(p.deadline, p.status === 'Concluído' || p.status === 'Arquivado').label}</span></div>
-  <span class="actions"><button class="secondary" data-open-project="${esc(p.id)}">Abrir</button>${canEdit(p) ? `<button class="secondary" data-edit-project="${esc(p.id)}">Editar</button>` : ''}${admin() ? `<button class="danger" data-delete-project="${esc(p.id)}">Apagar</button>` : ''}</span></div>`;
+  <span class="actions"><button class="secondary" data-open-project="${esc(p.id)}">Abrir</button>${admin() ? `<button class="secondary" data-open-finance="${esc(p.id)}">Financeiro</button>` : ''}${canEdit(p) ? `<button class="secondary" data-edit-project="${esc(p.id)}">Editar</button>` : ''}${admin() ? `<button class="danger" data-delete-project="${esc(p.id)}">Apagar</button>` : ''}</span></div>`;
 
 function projects() {
   const list = data.projects.filter(p => matches(searchProjects, p.name,
