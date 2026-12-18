@@ -100,7 +100,7 @@ function dashboard() {
   const pending = data.tasks.filter(t => t.status !== 'Concluída').length;
   const b = data.bookings.filter(x => x.starts_at >= new Date().toISOString()).length;
   return `<div class="stats">
-    <button type="button" class="card stat-card" data-tab="projects"><b>${ongoing}</b><span>Projetos abertos</span><small>Toque para abrir ›</small></button>
+    <button type="button" class="card stat-card" data-tab="ongoing"><b>${ongoing}</b><span>Projetos abertos</span><small>Toque para abrir ›</small></button>
     <button type="button" class="card stat-card" data-tab="tasks"><b>${pending}</b><span>Tarefas pendentes</span><small>Toque para abrir ›</small></button>
     <button type="button" class="card stat-card" data-tab="bookings"><b>${b}</b><span>Reservas futuras</span><small>Toque para abrir ›</small></button>
     <button type="button" class="card stat-card" data-tab="rooms"><b>${data.rooms.length}</b><span>Salas cadastradas</span><small>Toque para abrir ›</small></button></div>
@@ -115,11 +115,18 @@ function clients() {
       ${canEdit(c) ? `<span class="actions"><button class="secondary" data-edit-client="${esc(c.id)}">Editar</button><button class="danger" data-delete-client="${esc(c.id)}">Apagar</button></span>` : ''}</div>`).join('') || 'Nenhum cliente cadastrado.'}</div>`;
 }
 
+const projectItem = p =>
+  `<div class="item"><div><b>${esc(p.name)}</b><span>${esc(data.clients.find(c => c.id === p.client_id)?.name || '')} · ${esc(p.kind)} · ${esc(p.tracks)} faixa(s) · ${esc(p.status)}${p.deadline ? ' · Prazo: ' + esc(p.deadline) : ''}</span></div>
+  <span class="actions">${canEdit(p) ? `<button class="secondary" data-edit-project="${esc(p.id)}">Editar</button>` : ''}${admin() ? `<button class="danger" data-delete-project="${esc(p.id)}">Apagar</button>` : ''}</span></div>`;
+
 function projects() {
   return `<div class="toolbar"><button data-form="project">+ Novo projeto</button></div>
-    <div class="card"><h2>Projetos</h2>${data.projects.map(p =>
-      `<div class="item"><div><b>${esc(p.name)}</b><span>${esc(data.clients.find(c => c.id === p.client_id)?.name || '')} · ${esc(p.kind)} · ${esc(p.tracks)} faixa(s) · ${esc(p.status)}${p.deadline ? ' · Prazo: ' + esc(p.deadline) : ''}</span></div>
-      <span class="actions">${canEdit(p) ? `<button class="secondary" data-edit-project="${esc(p.id)}">Editar</button>` : ''}${admin() ? `<button class="danger" data-delete-project="${esc(p.id)}">Apagar</button>` : ''}</span></div>`).join('') || 'Nenhum projeto cadastrado.'}</div>`;
+    <div class="card"><h2>Projetos</h2>${data.projects.map(projectItem).join('') || 'Nenhum projeto cadastrado.'}</div>`;
+}
+
+function ongoing() {
+  const list = data.projects.filter(p => p.status !== 'Concluído' && p.status !== 'Arquivado');
+  return `<div class="card"><h2>Projetos em andamento (${list.length})</h2>${list.map(projectItem).join('') || 'Nenhum projeto em andamento.'}</div>`;
 }
 
 function tasks() {
@@ -212,13 +219,13 @@ function entryForm(pid, entry = null) {
   }, async () => { await load(); showFinance(pid); });
 }
 
-const sections = [['dashboard', 'Painel'], ['clients', 'Clientes'], ['projects', 'Projetos'], ['tasks', 'Tarefas'], ['bookings', 'Agenda'], ['rooms', 'Salas'], ['finance', 'Financeiro']];
+const sections = [['dashboard', 'Painel'], ['clients', 'Clientes'], ['projects', 'Projetos'], ['ongoing', 'Em andamento'], ['tasks', 'Tarefas'], ['bookings', 'Agenda'], ['rooms', 'Salas'], ['finance', 'Financeiro']];
 
 function render() {
   root.innerHTML = `${head('Gestão colaborativa do estúdio')}
     <nav>${sections.filter(x => x[0] !== 'finance' || admin()).map(([id, n]) =>
       `<button class="${id === tab ? 'active' : ''}" data-tab="${id}">${n}</button>`).join('')}</nav>
-    <main>${({ dashboard, clients, projects, tasks, bookings, rooms, finance }[tab] || dashboard)()}</main>
+    <main>${({ dashboard, clients, projects, ongoing, tasks, bookings, rooms, finance }[tab] || dashboard)()}</main>
     <footer>DR5 Manager — aplicativo on-line • Os dados são compartilhados pelo Supabase.</footer><div id="modalRoot"></div>`;
   document.querySelector('#logout').onclick = () => db.auth.signOut().then(() => { me = null; profile = null; loginPage(); });
   document.querySelectorAll('[data-tab]').forEach(e => e.onclick = () => { tab = e.dataset.tab; render(); });
