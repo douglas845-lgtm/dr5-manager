@@ -118,14 +118,14 @@ function projects() {
   return `<div class="toolbar"><button data-form="project">+ Novo projeto</button></div>
     <div class="card"><h2>Projetos</h2>${data.projects.map(p =>
       `<div class="item"><div><b>${esc(p.name)}</b><span>${esc(data.clients.find(c => c.id === p.client_id)?.name || '')} · ${esc(p.kind)} · ${esc(p.tracks)} faixa(s) · ${esc(p.status)}${p.deadline ? ' · Prazo: ' + esc(p.deadline) : ''}</span></div>
-      ${canEdit(p) ? `<button class="secondary" data-edit-project="${esc(p.id)}">Editar</button>` : ''}</div>`).join('') || 'Nenhum projeto cadastrado.'}</div>`;
+      <span class="actions">${canEdit(p) ? `<button class="secondary" data-edit-project="${esc(p.id)}">Editar</button>` : ''}${admin() ? `<button class="danger" data-delete-project="${esc(p.id)}">Apagar</button>` : ''}</span></div>`).join('') || 'Nenhum projeto cadastrado.'}</div>`;
 }
 
 function tasks() {
   return `${admin() ? '<div class="toolbar"><button data-form="task">+ Distribuir tarefa</button></div>' : ''}
     <div class="card"><h2>Tarefas — todos visualizam</h2>${data.tasks.map(t =>
       `<div class="item"><div><b>${esc(t.title)}</b><span>${esc(project(t.project_id))} · ${esc(name(t.assignee))} · ${esc(t.status)}${t.deadline ? ' · ' + esc(t.deadline) : ''}</span></div>
-      ${admin() || t.assignee === me.id ? `<button class="secondary" data-update-task="${esc(t.id)}">Atualizar</button>` : ''}</div>`).join('') || 'Nenhuma tarefa cadastrada.'}</div>`;
+      <span class="actions">${admin() || t.assignee === me.id ? `<button class="secondary" data-update-task="${esc(t.id)}">Atualizar</button>` : ''}${admin() ? `<button class="danger" data-delete-task="${esc(t.id)}">Apagar</button>` : ''}</span></div>`).join('') || 'Nenhuma tarefa cadastrada.'}</div>`;
 }
 
 function bookings() {
@@ -225,6 +225,8 @@ function render() {
   document.querySelectorAll('[data-edit-client]').forEach(e => e.onclick = () => editClient(e.dataset.editClient));
   document.querySelectorAll('[data-delete-client]').forEach(e => e.onclick = () => deleteClient(e.dataset.deleteClient));
   document.querySelectorAll('[data-edit-project]').forEach(e => e.onclick = () => editProject(e.dataset.editProject));
+  document.querySelectorAll('[data-delete-project]').forEach(e => e.onclick = () => deleteProject(e.dataset.deleteProject));
+  document.querySelectorAll('[data-delete-task]').forEach(e => e.onclick = () => deleteTask(e.dataset.deleteTask));
   document.querySelectorAll('[data-update-task]').forEach(e => e.onclick = () => updateTask(e.dataset.updateTask));
   document.querySelectorAll('[data-edit-booking]').forEach(e => e.onclick = () => editBooking(e.dataset.editBooking));
   document.querySelectorAll('[data-cancel]').forEach(e => e.onclick = () => cancelBooking(e.dataset.cancel));
@@ -374,6 +376,41 @@ async function deleteClient(id) {
       ? `Não dá pra apagar ${c.name} porque ainda existe projeto ou registro ligado a esse cliente.`
       : `Não foi possível apagar o cliente. (${error.message || 'erro desconhecido'})`);
   }
+  await refresh();
+}
+
+async function deleteProject(id) {
+  const p = data.projects.find(x => String(x.id) === String(id));
+  if (!p) return;
+  const linkedTasks = data.tasks.filter(x => String(x.project_id) === String(p.id)).length;
+  const linkedBookings = data.bookings.filter(x => String(x.project_id) === String(p.id)).length;
+  const linkedFinance = data.finance_entries.filter(x => String(x.project_id) === String(p.id)).length;
+  const linked = linkedTasks + linkedBookings + linkedFinance;
+  if (linked) {
+    return alert(`Não dá pra apagar o projeto ${p.name} porque ele tem registros ligados: ${linkedTasks} tarefa(s), ${linkedBookings} reserva(s) e ${linkedFinance} lançamento(s) financeiro(s). Apague esses registros primeiro, ou arquive o projeto em Editar.`);
+  }
+  if (!confirm(`Apagar o projeto ${p.name}? Essa ação não tem volta.`)) return;
+  const { data: deleted, error } = await db.from('projects').delete().eq('id', p.id).select();
+  if (!error && !deleted?.length) {
+    return alert('O banco não apagou esse projeto. Provavelmente falta a permissão de apagar na tabela de projetos do Supabase.');
+  }
+  if (error) {
+    return alert(error.code === '23503'
+      ? `Não dá pra apagar o projeto ${p.name} porque ainda existe registro ligado a ele.`
+      : `Não foi possível apagar o projeto. (${error.message || 'erro desconhecido'})`);
+  }
+  await refresh();
+}
+
+async function deleteTask(id) {
+  const task = data.tasks.find(x => String(x.id) === String(id));
+  if (!task) return;
+  if (!confirm(`Apagar a tarefa ${task.title}? Essa ação não tem volta.`)) return;
+  const { data: deleted, error } = await db.from('tasks').delete().eq('id', task.id).select();
+  if (!error && !deleted?.length) {
+    return alert('O banco não apagou essa tarefa. Provavelmente falta a permissão de apagar na tabela de tarefas do Supabase.');
+  }
+  if (error) return alert(`Não foi possível apagar a tarefa. (${error.message || 'erro desconhecido'})`);
   await refresh();
 }
 
