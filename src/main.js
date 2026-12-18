@@ -419,7 +419,8 @@ function bookingFields(b = {}) {
     + select('Profissional', 'professional_id', opt(data.profiles, 'id', 'display_name', b.professional_id))
     + select('Projeto (opcional)', 'project_id',
         `<option value=""${!b.project_id ? ' selected' : ''}>Sem projeto</option>` + opt(data.projects, 'id', 'name', b.project_id), false)
-    + select('Serviço', 'service', optionsFrom(SERVICES, b.service || ''))
+    + `<label>O que será feito<input name="service" type="text" list="serviceSuggestions" value="${esc(b.service || '')}" placeholder="Ex.: captação de voz, mixagem da faixa 3" required></label>
+       <datalist id="serviceSuggestions">${SERVICES.map(s => `<option value="${esc(s)}"></option>`).join('')}</datalist>`
     + field('Início', 'starts_at', 'datetime-local', `value="${esc(localInput(b.starts_at))}"`)
     + field('Fim', 'ends_at', 'datetime-local', `value="${esc(localInput(b.ends_at))}"`);
 }
