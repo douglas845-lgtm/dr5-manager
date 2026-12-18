@@ -41,7 +41,14 @@ function loginPage() {
     ev.preventDefault();
     const f = new FormData(ev.currentTarget);
     const { error } = await db.auth.signInWithPassword({ email: f.get('email'), password: f.get('password') });
-    if (error) document.querySelector('#msg').textContent = 'Não foi possível entrar. Confira os dados.';
+    if (error) {
+      const m = (error.message || '').toLowerCase();
+      document.querySelector('#msg').textContent =
+        m.includes('invalid login credentials') ? 'E-mail ou senha incorretos. Se a senha foi preenchida automaticamente, apague e digite de novo, ou use "Esqueci minha senha".'
+        : m.includes('email not confirmed') ? 'Seu e-mail ainda não foi confirmado. Procure o e-mail de confirmação na sua caixa de entrada.'
+        : m.includes('rate limit') || m.includes('too many') ? 'Muitas tentativas seguidas. Espere alguns minutos e tente de novo.'
+        : 'Não foi possível entrar agora. Confira sua internet e tente de novo.';
+    }
     else await start();
   };
   document.querySelector('#forgot').onclick = async () => {
