@@ -7,7 +7,8 @@ const root = document.querySelector('#app');
 const configured = !!url && !!key && !url.includes('SEU-PROJETO');
 const db = configured ? createClient(url, key) : null;
 let me = null, profile = null, tab = 'dashboard';
-let data = { profiles: [], rooms: [], clients: [], projects: [], tasks: [], bookings: [], project_finance: [], finance_entries: [] };
+let data = { profiles: [], rooms: [], clients: [], projects: [], tasks: [], bookings: [], project_finance: [], finance_entries: [], project_receipts: [] };
+let receiptsReady = false;
 
 const esc = x => String(x ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const cash = n => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number(n) || 0);
@@ -92,6 +93,11 @@ async function load() {
   const err = res.find(r => r.error);
   if (err) { valid(err.error); return false; }
   names.forEach((n, i) => data[n] = res[i].data || []);
+  if (admin()) {
+    const r = await db.from('project_receipts').select('*');
+    receiptsReady = !r.error;
+    data.project_receipts = r.error ? [] : (r.data || []);
+  } else { receiptsReady = false; data.project_receipts = []; }
   return true;
 }
 
@@ -167,21 +173,38 @@ function finance() {
 function financeDetail(pid) {
   const f = data.project_finance.find(x => x.project_id === pid);
   const entries = data.finance_entries.filter(x => x.project_id === pid);
+  const receipts = data.project_receipts.filter(x => x.project_id === pid);
   const sum = entries.reduce((s, r) => s + Number(r.amount), 0);
   const paid = entries.filter(x => x.paid).reduce((s, r) => s + Number(r.amount), 0);
-  const margin = Number(f?.contract_amount || 0) - sum;
+  const contract = Number(f?.contract_amount || 0);
+  const received = receipts.filter(x => x.received).reduce((s, r) => s + Number(r.amount), 0);
+  const pendingReceipts = receipts.filter(x => !x.received).reduce((s, r) => s + Number(r.amount), 0);
+  const remaining = contract - received;
+  const margin = contract - sum;
   return `<h2>${esc(project(pid))}</h2>
     <form id="contractForm" class="finance-contract"><label>Valor contratado (R$)
     <input name="contract_amount" type="number" step="0.01" min="0" value="${f ? esc(f.contract_amount) : ''}" placeholder="Informe o valor" required></label>
     <button type="submit">${f ? 'Salvar alteração de valor' : 'Definir valor do projeto'}</button></form>
+    ${f ? `<div class="stats">
+      <div class="card"><b>${cash(contract)}</b><span>Valor contratado</span></div>
+      <div class="card"><b>${cash(received)}</b><span>Já recebido do cliente</span></div>
+      <div class="card"><b>${cash(remaining)}</b><span>Restante a receber</span></div>
+      <div class="card"><b>${cash(margin)}</b><span>Margem estimada</span></div></div>
+    <p>Cachês e custos: <b>${cash(sum)}</b> · Pagos: ${cash(paid)} · A pagar: ${cash(sum - paid)}${pendingReceipts ? ` · Recebimentos pendentes lançados: ${cash(pendingReceipts)}` : ''}. A margem não representa lucro líquido definitivo.</p>` : ''}
+    <h3>Recebimentos do cliente</h3>
+    ${receiptsReady ? '<div class="toolbar"><button data-new-receipt="1">+ Novo recebimento</button></div>' : '<p>Para ativar os recebimentos, rode o comando de criação da tabela que o Ginga te passou no SQL Editor do Supabase.</p>'}
+    ${receipts.map(r => `<div class="item"><div><b>${esc(r.label)}</b><span>${cash(r.amount)} · ${r.received ? 'Recebido' : 'Pendente'}</span></div>
+      <span class="actions"><button class="secondary" data-receipt-toggle="${esc(r.id)}">${r.received ? 'Recebido ✓' : 'Marcar recebido'}</button>
+      <button class="secondary" data-edit-receipt="${esc(r.id)}">Editar</button>
+      <button class="danger" data-delete-receipt="${esc(r.id)}">Excluir</button></span></div>`).join('')
+      || (receiptsReady ? '<p>Nenhum recebimento lançado. Lance a entrada do cliente aqui.</p>' : '')}
+    <h3>Cachês e custos</h3>
     <div class="toolbar"><button data-new-entry="1">+ Novo lançamento</button></div>
-    ${f ? `<p>Valor contratado: <b>${cash(f.contract_amount)}</b> · Cachês e custos: <b>${cash(sum)}</b> · Margem estimada: <b>${cash(margin)}</b></p>
-    <p>Pagamentos marcados: ${cash(paid)} · Pendentes: ${cash(sum - paid)}. A margem não representa lucro líquido definitivo.</p>` : ''}
     ${entries.map(e => `<div class="item"><div><b>${esc(e.label)}</b><span>${esc(e.kind)} · ${cash(e.amount)}</span></div>
-      <span><button class="secondary" data-payment="${esc(e.id)}">${e.paid ? 'Pago ✓' : 'Marcar pago'}</button>
+      <span class="actions"><button class="secondary" data-payment="${esc(e.id)}">${e.paid ? 'Pago ✓' : 'Marcar pago'}</button>
       <button class="secondary" data-edit-entry="${esc(e.id)}">Editar</button>
       <button class="danger" data-delete-entry="${esc(e.id)}">Excluir</button></span></div>`).join('')
-      || '<p>Este projeto ainda não tem lançamentos.</p>'}`;
+      || '<p>Este projeto ainda não tem lançamentos de custo.</p>'}`;
 }
 
 async function saveContract(e, pid) {
@@ -221,6 +244,19 @@ function entryForm(pid, entry = null) {
 
 const sections = [['dashboard', 'Painel'], ['clients', 'Clientes'], ['projects', 'Projetos'], ['ongoing', 'Em andamento'], ['tasks', 'Tarefas'], ['bookings', 'Agenda'], ['rooms', 'Salas'], ['finance', 'Financeiro']];
 
+function receiptForm(pid, receipt = null) {
+  const fields = field('Descrição', 'label', 'text', `value="${esc(receipt?.label || '')}" placeholder="Ex.: Entrada 50%, parcela final"`)
+    + field('Valor (R$)', 'amount', 'number', `min="0" step="0.01" value="${esc(receipt?.amount ?? '')}"`)
+    + `<label><input name="received" type="checkbox" style="display:inline;width:auto"${receipt?.received ? ' checked' : ''}> Já recebido</label>`;
+  modal(receipt ? 'Editar recebimento' : 'Novo recebimento', fields, async f => {
+    const row = { label: f.get('label'), amount: Number(f.get('amount')), received: !!f.get('received') };
+    if (!Number.isFinite(row.amount) || row.amount < 0) return new Error('Informe um valor válido.');
+    return receipt
+      ? (await db.from('project_receipts').update(row).eq('id', receipt.id)).error
+      : (await db.from('project_receipts').insert({ ...row, project_id: pid })).error;
+  }, async () => { await load(); showFinance(pid); });
+}
+
 function render() {
   root.innerHTML = `${head('Gestão colaborativa do estúdio')}
     <nav>${sections.filter(x => x[0] !== 'finance' || admin()).map(([id, n]) =>
@@ -244,6 +280,25 @@ function render() {
     document.querySelector('#template').onclick = () => applyTemplate(sel.value);
     document.querySelector('#financeResult').onclick = async e => {
       const pid = sel.value;
+      if (e.target.dataset.newReceipt) return receiptForm(pid);
+      if (e.target.dataset.editReceipt) {
+        const receipt = data.project_receipts.find(x => String(x.id) === e.target.dataset.editReceipt);
+        if (receipt) receiptForm(pid, receipt);
+        return;
+      }
+      if (e.target.dataset.deleteReceipt) {
+        if (!confirm('Excluir este recebimento?')) return;
+        const { error } = await db.from('project_receipts').delete().eq('id', e.target.dataset.deleteReceipt);
+        if (valid(error)) { await load(); showFinance(pid); }
+        return;
+      }
+      if (e.target.dataset.receiptToggle) {
+        const x = data.project_receipts.find(r => String(r.id) === e.target.dataset.receiptToggle);
+        if (!x) return;
+        const { error } = await db.from('project_receipts').update({ received: !x.received }).eq('id', x.id);
+        if (valid(error)) { await load(); showFinance(pid); }
+        return;
+      }
       if (e.target.dataset.newEntry) return entryForm(pid);
       if (e.target.dataset.editEntry) {
         const entry = data.finance_entries.find(x => String(x.id) === e.target.dataset.editEntry);
@@ -392,7 +447,7 @@ async function deleteProject(id) {
   if (!p) return;
   const linkedTasks = data.tasks.filter(x => String(x.project_id) === String(p.id)).length;
   const linkedBookings = data.bookings.filter(x => String(x.project_id) === String(p.id)).length;
-  const linkedFinance = data.finance_entries.filter(x => String(x.project_id) === String(p.id)).length;
+  const linkedFinance = data.finance_entries.filter(x => String(x.project_id) === String(p.id)).length + data.project_receipts.filter(x => String(x.project_id) === String(p.id)).length;
   const linked = linkedTasks + linkedBookings + linkedFinance;
   if (linked) {
     return alert(`Não dá pra apagar o projeto ${p.name} porque ele tem registros ligados: ${linkedTasks} tarefa(s), ${linkedBookings} reserva(s) e ${linkedFinance} lançamento(s) financeiro(s). Apague esses registros primeiro, ou arquive o projeto em Editar.`);
@@ -518,7 +573,7 @@ async function start() {
     await refresh();
     if (channel) await db.removeChannel(channel);
     channel = db.channel('dr5-updates');
-    for (const table of ['clients', 'projects', 'tasks', 'bookings', 'project_finance', 'finance_entries']) {
+    for (const table of ['clients', 'projects', 'tasks', 'bookings', 'project_finance', 'finance_entries', 'project_receipts']) {
       channel.on('postgres_changes', { event: '*', schema: 'public', table }, () => refresh());
     }
     channel.subscribe();
