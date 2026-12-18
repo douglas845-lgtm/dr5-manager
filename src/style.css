@@ -2,3 +2,7 @@
 .brand{display:flex;align-items:center;gap:12px;min-width:0}.logo-header{width:44px;height:44px;object-fit:contain;flex:0 0 auto}.logo-auth{display:block;width:110px;height:110px;max-width:45vw;object-fit:contain;margin:0 auto 14px}.auth h1{text-align:center}.auth>p{text-align:center}@media(max-width:620px){.logo-header{width:38px;height:38px}.logo-auth{width:84px;height:84px}}
 
 .actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+
+button.stat-card{width:100%;text-align:left;color:#e8edf7;font:inherit;cursor:pointer}
+button.stat-card small{display:block;color:#e6b45c;font-size:12px;margin-top:8px;font-weight:700}
+button.stat-card:active{transform:scale(.98)}

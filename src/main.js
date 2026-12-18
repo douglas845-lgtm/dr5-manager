@@ -99,10 +99,11 @@ function dashboard() {
   const ongoing = data.projects.filter(p => p.status !== 'Concluído' && p.status !== 'Arquivado').length;
   const pending = data.tasks.filter(t => t.status !== 'Concluída').length;
   const b = data.bookings.filter(x => x.starts_at >= new Date().toISOString()).length;
-  return `<div class="stats"><div class="card"><b>${ongoing}</b><span>Projetos abertos</span></div>
-    <div class="card"><b>${pending}</b><span>Tarefas pendentes</span></div>
-    <div class="card"><b>${b}</b><span>Reservas futuras</span></div>
-    <div class="card"><b>${data.rooms.length}</b><span>Salas cadastradas</span></div></div>
+  return `<div class="stats">
+    <button type="button" class="card stat-card" data-tab="projects"><b>${ongoing}</b><span>Projetos abertos</span><small>Toque para abrir ›</small></button>
+    <button type="button" class="card stat-card" data-tab="tasks"><b>${pending}</b><span>Tarefas pendentes</span><small>Toque para abrir ›</small></button>
+    <button type="button" class="card stat-card" data-tab="bookings"><b>${b}</b><span>Reservas futuras</span><small>Toque para abrir ›</small></button>
+    <button type="button" class="card stat-card" data-tab="rooms"><b>${data.rooms.length}</b><span>Salas cadastradas</span><small>Toque para abrir ›</small></button></div>
     <div class="card"><h2>Projetos recentes</h2>${data.projects.slice().reverse().slice(0, 10).map(p =>
       `<div class="item"><b>${esc(p.name)}</b><span>${esc(p.kind)} · ${esc(p.tracks)} faixa(s) · ${esc(p.status)}</span></div>`).join('') || 'Ainda não há projetos.'}</div>`;
 }
