@@ -111,7 +111,7 @@ function clients() {
   return `<div class="toolbar"><button data-form="client">+ Novo cliente</button></div>
     <div class="card"><h2>Clientes</h2>${data.clients.map(c =>
       `<div class="item"><div><b>${esc(c.name)}</b><span>${esc(c.contact)} · cadastrado por ${esc(name(c.created_by))}</span></div>
-      ${canEdit(c) ? `<button class="secondary" data-edit-client="${esc(c.id)}">Editar</button>` : ''}</div>`).join('') || 'Nenhum cliente cadastrado.'}</div>`;
+      ${canEdit(c) ? `<span class="actions"><button class="secondary" data-edit-client="${esc(c.id)}">Editar</button><button class="danger" data-delete-client="${esc(c.id)}">Apagar</button></span>` : ''}</div>`).join('') || 'Nenhum cliente cadastrado.'}</div>`;
 }
 
 function projects() {
@@ -223,6 +223,7 @@ function render() {
   document.querySelectorAll('[data-tab]').forEach(e => e.onclick = () => { tab = e.dataset.tab; render(); });
   document.querySelectorAll('[data-form]').forEach(e => e.onclick = () => form(e.dataset.form));
   document.querySelectorAll('[data-edit-client]').forEach(e => e.onclick = () => editClient(e.dataset.editClient));
+  document.querySelectorAll('[data-delete-client]').forEach(e => e.onclick = () => deleteClient(e.dataset.deleteClient));
   document.querySelectorAll('[data-edit-project]').forEach(e => e.onclick = () => editProject(e.dataset.editProject));
   document.querySelectorAll('[data-update-task]').forEach(e => e.onclick = () => updateTask(e.dataset.updateTask));
   document.querySelectorAll('[data-edit-booking]').forEach(e => e.onclick = () => editBooking(e.dataset.editBooking));
@@ -354,6 +355,23 @@ function editClient(id) {
     + `<label>Contato<input name="contact" type="text" value="${esc(c.contact || '')}"></label>`,
     async f => (await db.from('clients')
       .update({ name: f.get('name'), contact: f.get('contact') || '' }).eq('id', c.id)).error);
+}
+
+async function deleteClient(id) {
+  const c = data.clients.find(x => String(x.id) === String(id));
+  if (!c) return;
+  const linked = data.projects.filter(p => String(p.client_id) === String(c.id));
+  if (linked.length) {
+    return alert(`Não dá pra apagar ${c.name} porque esse cliente tem ${linked.length} projeto(s) ligado(s). Apague ou transfira os projetos primeiro.`);
+  }
+  if (!confirm(`Apagar o cliente ${c.name}? Essa ação não tem volta.`)) return;
+  const { error } = await db.from('clients').delete().eq('id', c.id);
+  if (error) {
+    return alert(error.code === '23503'
+      ? `Não dá pra apagar ${c.name} porque ainda existe projeto ou registro ligado a esse cliente.`
+      : `Não foi possível apagar o cliente. (${error.message || 'erro desconhecido'})`);
+  }
+  await refresh();
 }
 
 function editProject(id) {
