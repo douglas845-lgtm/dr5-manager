@@ -653,7 +653,7 @@ function modal(title, fields, submit, onSuccess = null) {
 const field = (label, name, type = 'text', extra = '') => `<label>${label}<input name="${name}" type="${type}" ${extra} required></label>`;
 const select = (label, name, options, required = true) => `<label>${label}<select name="${name}"${required ? ' required' : ''}>${options}</select></label>`;
 
-const PROJECT_KINDS = ['CD promocional', 'EP / álbum', 'Single', 'Serviço avulso'];
+const PROJECT_KINDS = ['CD promocional', 'EP / álbum', 'Single', 'Serviço avulso', 'Mixagem', 'Masterização', 'Afinação de voz'];
 const PROJECT_STATUSES = ['Em andamento', 'Pendente', 'Em revisão', 'Concluído', 'Arquivado'];
 const TASK_STATUSES = ['Pendente', 'Em andamento', 'Bloqueada', 'Em revisão', 'Concluída'];
 const SERVICES = ['Produção musical', 'Captação', 'Edição', 'Afinação vocal', 'Mixagem', 'Masterização'];
