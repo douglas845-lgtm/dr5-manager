@@ -9,6 +9,9 @@ const db = configured ? createClient(url, key) : null;
 let me = null, profile = null, tab = 'dashboard';
 let data = { profiles: [], rooms: [], clients: [], projects: [], tasks: [], bookings: [], project_finance: [], finance_entries: [], project_receipts: [] };
 let receiptsReady = false;
+let selectedProjectId = '';
+let financePid = '';
+let backTab = 'projects';
 
 const esc = x => String(x ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const cash = n => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number(n) || 0);
@@ -111,7 +114,7 @@ function dashboard() {
     <button type="button" class="card stat-card" data-tab="bookings"><b>${b}</b><span>Reservas futuras</span><small>Toque para abrir ›</small></button>
     <button type="button" class="card stat-card" data-tab="rooms"><b>${data.rooms.length}</b><span>Salas cadastradas</span><small>Toque para abrir ›</small></button></div>
     <div class="card"><h2>Projetos recentes</h2>${data.projects.slice().reverse().slice(0, 10).map(p =>
-      `<div class="item"><b>${esc(p.name)}</b><span>${esc(p.kind)} · ${esc(p.tracks)} faixa(s) · ${esc(p.status)}</span></div>`).join('') || 'Ainda não há projetos.'}</div>`;
+      `<div class="item"><button type="button" class="linklike" data-open-project="${esc(p.id)}"><b>${esc(p.name)}</b></button><span>${esc(p.kind)} · ${esc(p.tracks)} faixa(s) · ${esc(p.status)}</span></div>`).join('') || 'Ainda não há projetos.'}</div>`;
 }
 
 function clients() {
@@ -122,8 +125,8 @@ function clients() {
 }
 
 const projectItem = p =>
-  `<div class="item"><div><b>${esc(p.name)}</b><span>${esc(data.clients.find(c => c.id === p.client_id)?.name || '')} · ${esc(p.kind)} · ${esc(p.tracks)} faixa(s) · ${esc(p.status)}${p.deadline ? ' · Prazo: ' + esc(p.deadline) : ''}</span></div>
-  <span class="actions">${canEdit(p) ? `<button class="secondary" data-edit-project="${esc(p.id)}">Editar</button>` : ''}${admin() ? `<button class="danger" data-delete-project="${esc(p.id)}">Apagar</button>` : ''}</span></div>`;
+  `<div class="item"><div><button type="button" class="linklike" data-open-project="${esc(p.id)}"><b>${esc(p.name)}</b></button><span>${esc(data.clients.find(c => c.id === p.client_id)?.name || '')} · ${esc(p.kind)} · ${esc(p.tracks)} faixa(s) · ${esc(p.status)}${p.deadline ? ' · Prazo: ' + esc(p.deadline) : ''}</span></div>
+  <span class="actions"><button class="secondary" data-open-project="${esc(p.id)}">Abrir</button>${canEdit(p) ? `<button class="secondary" data-edit-project="${esc(p.id)}">Editar</button>` : ''}${admin() ? `<button class="danger" data-delete-project="${esc(p.id)}">Apagar</button>` : ''}</span></div>`;
 
 function projects() {
   return `<div class="toolbar"><button data-form="project">+ Novo projeto</button></div>
@@ -133,6 +136,50 @@ function projects() {
 function ongoing() {
   const list = data.projects.filter(p => p.status !== 'Concluído' && p.status !== 'Arquivado');
   return `<div class="card"><h2>Projetos em andamento (${list.length})</h2>${list.map(projectItem).join('') || 'Nenhum projeto em andamento.'}</div>`;
+}
+
+function projectDetail() {
+  const p = data.projects.find(x => String(x.id) === String(selectedProjectId));
+  if (!p) return '<div class="card"><h2>Projeto não encontrado</h2><button class="secondary" data-back="1">‹ Voltar</button></div>';
+  const client = data.clients.find(c => c.id === p.client_id);
+  const tasks = data.tasks.filter(x => String(x.project_id) === String(p.id));
+  const bookings = data.bookings.filter(x => String(x.project_id) === String(p.id))
+    .slice().sort((a, b) => a.starts_at.localeCompare(b.starts_at));
+  const done = tasks.filter(x => x.status === 'Concluída').length;
+  let financeSummary = '';
+  if (admin()) {
+    const f = data.project_finance.find(x => x.project_id === p.id);
+    const contract = Number(f?.contract_amount || 0);
+    const received = data.project_receipts.filter(x => x.project_id === p.id && x.received)
+      .reduce((s, r) => s + Number(r.amount), 0);
+    const costs = data.finance_entries.filter(x => x.project_id === p.id)
+      .reduce((s, r) => s + Number(r.amount), 0);
+    financeSummary = `<div class="card"><h2>Financeiro</h2>
+      <div class="stats">
+        <div class="card"><b>${cash(contract)}</b><span>Valor contratado</span></div>
+        <div class="card"><b>${cash(received)}</b><span>Já recebido</span></div>
+        <div class="card"><b>${cash(contract - received)}</b><span>Restante a receber</span></div>
+        <div class="card"><b>${cash(contract - costs)}</b><span>Margem estimada</span></div>
+      </div>
+      <button data-open-finance="${esc(p.id)}">Abrir financeiro completo</button></div>`;
+  }
+  return `<div class="toolbar"><button class="secondary" data-back="1">‹ Voltar</button>
+      ${canEdit(p) ? `<button class="secondary" data-edit-project="${esc(p.id)}">Editar projeto</button>` : ''}
+      ${admin() ? `<button class="danger" data-delete-project="${esc(p.id)}">Apagar</button>` : ''}</div>
+    <div class="card"><h2>${esc(p.name)}</h2>
+      <p><b>Cliente:</b> ${esc(client?.name || '—')}${client?.contact ? ` · ${esc(client.contact)}` : ''}</p>
+      <p><b>Status:</b> ${esc(p.status)} · <b>Modalidade:</b> ${esc(p.kind)} · <b>Faixas:</b> ${esc(p.tracks)}${p.deadline ? ` · <b>Prazo:</b> ${esc(p.deadline)}` : ''}</p>
+      <p><b>Tarefas:</b> ${done} de ${tasks.length} concluída(s)</p></div>
+    <div class="card"><h2>Tarefas do projeto</h2>${tasks.map(x =>
+      `<div class="item"><div><b>${esc(x.title)}</b><span>${esc(name(x.assignee))} · ${esc(x.status)}${x.deadline ? ' · ' + esc(x.deadline) : ''}</span></div>
+      <span class="actions">${admin() || x.assignee === me.id ? `<button class="secondary" data-update-task="${esc(x.id)}">Atualizar</button>` : ''}${admin() ? `<button class="danger" data-delete-task="${esc(x.id)}">Apagar</button>` : ''}</span></div>`).join('')
+      || 'Nenhuma tarefa neste projeto.'}</div>
+    <div class="card"><h2>Sessões e reservas</h2>${bookings.map(b =>
+      `<div class="item"><div><b>${esc(data.rooms.find(r => r.id === b.room_id)?.name || 'Sala')} · ${esc(b.service)}</b>
+      <span>${short(b.starts_at)} até ${short(b.ends_at)} · ${esc(name(b.professional_id))}</span></div>
+      ${canEdit(b) ? `<span class="actions"><button class="secondary" data-edit-booking="${esc(b.id)}">Editar</button><button class="danger" data-cancel="${esc(b.id)}">Cancelar</button></span>` : ''}</div>`).join('')
+      || 'Nenhuma reserva neste projeto.'}</div>
+    ${financeSummary}`;
 }
 
 function tasks() {
@@ -164,7 +211,7 @@ function rooms() {
 
 function finance() {
   if (!admin()) return '';
-  const projectOptions = data.projects.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
+  const projectOptions = data.projects.map(p => `<option value="${esc(p.id)}"${String(p.id) === String(financePid) ? ' selected' : ''}>${esc(p.name)}</option>`).join('');
   return `<div class="toolbar"><label>Projeto <select id="financeProject"><option value="">Selecione</option>${projectOptions}</select></label>
     <button id="template">Aplicar modelo CD 15 faixas (R$ 3.000)</button></div>
     <div id="financeResult" class="card"><p>Selecione um projeto para ver o financeiro.</p></div>`;
@@ -261,10 +308,22 @@ function render() {
   root.innerHTML = `${head('Gestão colaborativa do estúdio')}
     <nav>${sections.filter(x => x[0] !== 'finance' || admin()).map(([id, n]) =>
       `<button class="${id === tab ? 'active' : ''}" data-tab="${id}">${n}</button>`).join('')}</nav>
-    <main>${({ dashboard, clients, projects, ongoing, tasks, bookings, rooms, finance }[tab] || dashboard)()}</main>
+    <main>${({ dashboard, clients, projects, ongoing, projectDetail, tasks, bookings, rooms, finance }[tab] || dashboard)()}</main>
     <footer>DR5 Manager — aplicativo on-line • Os dados são compartilhados pelo Supabase.</footer><div id="modalRoot"></div>`;
   document.querySelector('#logout').onclick = () => db.auth.signOut().then(() => { me = null; profile = null; loginPage(); });
   document.querySelectorAll('[data-tab]').forEach(e => e.onclick = () => { tab = e.dataset.tab; render(); });
+  document.querySelectorAll('[data-open-project]').forEach(e => e.onclick = () => {
+    backTab = tab === 'projectDetail' ? backTab : tab;
+    selectedProjectId = e.dataset.openProject;
+    tab = 'projectDetail';
+    render();
+  });
+  document.querySelectorAll('[data-back]').forEach(e => e.onclick = () => { tab = backTab || 'projects'; render(); });
+  document.querySelectorAll('[data-open-finance]').forEach(e => e.onclick = () => {
+    financePid = e.dataset.openFinance;
+    tab = 'finance';
+    render();
+  });
   document.querySelectorAll('[data-form]').forEach(e => e.onclick = () => form(e.dataset.form));
   document.querySelectorAll('[data-edit-client]').forEach(e => e.onclick = () => editClient(e.dataset.editClient));
   document.querySelectorAll('[data-delete-client]').forEach(e => e.onclick = () => deleteClient(e.dataset.deleteClient));
@@ -276,7 +335,8 @@ function render() {
   document.querySelectorAll('[data-cancel]').forEach(e => e.onclick = () => cancelBooking(e.dataset.cancel));
   if (tab === 'finance') {
     const sel = document.querySelector('#financeProject');
-    sel.onchange = () => showFinance(sel.value);
+    sel.onchange = () => { financePid = sel.value; showFinance(sel.value); };
+    if (financePid) showFinance(financePid);
     document.querySelector('#template').onclick = () => applyTemplate(sel.value);
     document.querySelector('#financeResult').onclick = async e => {
       const pid = sel.value;

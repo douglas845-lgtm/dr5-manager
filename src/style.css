@@ -6,3 +6,6 @@
 button.stat-card{width:100%;text-align:left;color:#e8edf7;font:inherit;cursor:pointer}
 button.stat-card small{display:block;color:#e6b45c;font-size:12px;margin-top:8px;font-weight:700}
 button.stat-card:active{transform:scale(.98)}
+
+button.linklike{background:none;color:#e8edf7;padding:0;text-align:left;font:inherit}
+button.linklike b{color:#e6b45c}
