@@ -1,6 +1,6 @@
 # DR5 Manager — primeira base on-line
 
-Este projeto é uma **base funcional inicial**, não um sistema empresarial pronto para implantação sem testes. Inclui login por e-mail/senha, clientes, projetos híbridos, tarefas, reservas de salas, regras de permissão no banco e financeiro administrativo com a tabela-base aprovada de R$ 3.000.
+Este projeto é uma **base funcional inicial**, não um sistema empresarial pronto para implantação sem testes. Inclui login por e-mail/senha (com recuperação de senha por e-mail), clientes, projetos híbridos, tarefas, reservas de salas, regras de permissão no banco e financeiro administrativo com a tabela-base aprovada de R$ 3.000.
 
 ## 1. O que precisa
 
@@ -12,7 +12,7 @@ Este projeto é uma **base funcional inicial**, não um sistema empresarial pron
 ## 2. Criar o banco e a autenticação
 
 1. Acesse https://supabase.com/dashboard e crie um projeto novo, em uma região próxima.
-2. Entre em **SQL Editor**, cole todo o conteúdo de `supabase/schema.sql` e execute **uma única vez** em um projeto novo.
+2. O arquivo `supabase/schema.sql` **não está neste repositório**. O documento `supabase/SCHEMA-ESPERADO.md` descreve as tabelas, funções e permissões que o aplicativo espera, reconstruídas a partir do código, e explica como exportar o schema real do Supabase. **Não execute SQL de criação no banco de produção que já está no ar.** Para um projeto novo, primeiro exporte/recupere o schema real conforme esse documento.
 3. Em **Authentication → Users**, crie/convide os cinco usuários (Douglas, Carlos, Caio, Ninja e Silas). Use e-mails reais e não compartilhe senhas. Se criar contas pelo painel, ajuste o nome de exibição posteriormente no SQL Editor.
 4. No **SQL Editor**, depois de confirmar o e-mail de Douglas, execute, substituindo pelo e-mail real:
 
@@ -100,8 +100,8 @@ git push -u origin main
 ## 6. Limitações desta versão inicial
 
 - Ainda não importa automaticamente registros do HTML v3 local. Exporte o backup no protótipo antigo antes de migrar e faça uma importação assistida depois.
-- Não inclui edição/exclusão de clientes/projetos, edição de valores financeiros, módulo de receitas/parcelas, agenda de feriados, relatórios e notificações push. A estrutura pode ser ampliada.
-- A aba Financeiro permite aplicar o modelo-base e marcar pagamentos; a aplicação do modelo **substitui** os lançamentos anteriores daquele projeto.
+- Inclui edição de clientes, projetos (incluindo status), tarefas (admin edita título/responsável/faixa/prazo; responsável altera status e observações), reservas e lançamentos financeiros. Ainda não inclui exclusão de clientes/projetos, módulo de receitas/parcelas, agenda de feriados, relatórios e notificações push. A estrutura pode ser ampliada.
+- A aba Financeiro permite aplicar o modelo-base, lançar/editar/excluir valores manualmente e marcar pagamentos; a aplicação do modelo **substitui** os lançamentos anteriores daquele projeto.
 - Auditoria básica de banco registra inclusão/alteração/exclusão, mas deve ser ampliada para registrar diffs e políticas de retenção.
 - A interface atual é um ponto de partida, não uma cópia integral do visual do HTML v3.
 - O manifesto PWA permite instalação pela tela inicial em navegadores compatíveis, mas **não** oferece cache/off-line completo ou notificações push.

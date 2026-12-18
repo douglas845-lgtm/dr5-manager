@@ -1,53 +1,442 @@
 import { createClient } from '@supabase/supabase-js';
 import './style.css';
 
-const url=import.meta.env.VITE_SUPABASE_URL;
-const key=import.meta.env.VITE_SUPABASE_ANON_KEY;
-const root=document.querySelector('#app');
-const configured=!!url&&!!key&&!url.includes('SEU-PROJETO');
-const db=configured?createClient(url,key):null;
-let me=null, profile=null, tab='dashboard', data={profiles:[],rooms:[],clients:[],projects:[],tasks:[],bookings:[],project_finance:[],finance_entries:[]};
-const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const cash=n=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(Number(n)||0);
-const short=d=>d?new Date(d).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}):'—';
-const name=id=>data.profiles.find(p=>p.id===id)?.display_name||'Não atribuído';
-const project=id=>data.projects.find(p=>p.id===id)?.name||'—';
-const opt=(rows,val='id',label='name')=>rows.map(r=>`<option value="${esc(r[val])}">${esc(r[label])}</option>`).join('');
-const admin=()=>profile?.role==='admin';
-const valid=(e)=>{if(e)alert(e.message||String(e));return !e;};
-const head=t=>`<header><div><b>DR5 <span>Manager</span></b><small>${esc(t)}</small></div><div class="right">${esc(profile?.display_name||'')} <button class="secondary" id="logout">Sair</button></div></header>`;
+const url = import.meta.env.VITE_SUPABASE_URL;
+const key = import.meta.env.VITE_SUPABASE_ANON_KEY;
+const root = document.querySelector('#app');
+const configured = !!url && !!key && !url.includes('SEU-PROJETO');
+const db = configured ? createClient(url, key) : null;
+let me = null, profile = null, tab = 'dashboard';
+let data = { profiles: [], rooms: [], clients: [], projects: [], tasks: [], bookings: [], project_finance: [], finance_entries: [] };
 
-function loginPage(){root.innerHTML=`<main class="auth card"><h1>DR5 Manager</h1><p>Entre com a conta criada pelo administrador do estúdio.</p><form id="loginForm"><label>E-mail<input name="email" type="email" autocomplete="username" required></label><label>Senha<input name="password" type="password" autocomplete="current-password" required></label><button>Entrar</button><div id="msg"></div></form></main>`;document.querySelector('#loginForm').onsubmit=async ev=>{ev.preventDefault();const f=new FormData(ev.currentTarget);const {error}=await db.auth.signInWithPassword({email:f.get('email'),password:f.get('password')});if(error)document.querySelector('#msg').textContent='Não foi possível entrar. Confira os dados.';else await start();};}
-async function load(){const names=['profiles','rooms','clients','projects','tasks','bookings'];if(admin())names.push('project_finance','finance_entries');else{data.project_finance=[];data.finance_entries=[];}const res=await Promise.all(names.map(n=>db.from(n).select('*')));let err=res.find(r=>r.error);if(err){valid(err.error);return false;}names.forEach((n,i)=>data[n]=res[i].data||[]);return true;}
-function dashboard(){const ongoing=data.projects.filter(p=>p.status!=='Concluído'&&p.status!=='Arquivado').length;const pending=data.tasks.filter(t=>t.status!=='Concluída').length;const b=data.bookings.filter(x=>x.starts_at>=new Date().toISOString()).length;return `<div class="stats"><div class="card"><b>${ongoing}</b><span>Projetos abertos</span></div><div class="card"><b>${pending}</b><span>Tarefas pendentes</span></div><div class="card"><b>${b}</b><span>Reservas futuras</span></div><div class="card"><b>3</b><span>Salas cadastradas</span></div></div><div class="card"><h2>Projetos recentes</h2>${data.projects.slice().reverse().slice(0,10).map(p=>`<div class="item"><b>${esc(p.name)}</b><span>${esc(p.kind)} · ${p.tracks} faixa(s) · ${esc(p.status)}</span></div>`).join('')||'Ainda não há projetos.'}</div>`;}
-function clients(){return `<div class="toolbar"><button data-form="client">+ Novo cliente</button></div><div class="card"><h2>Clientes</h2>${data.clients.map(c=>`<div class="item"><b>${esc(c.name)}</b><span>${esc(c.contact)} · cadastrado por ${esc(name(c.created_by))}</span></div>`).join('')||'Nenhum cliente cadastrado.'}</div>`;}
-function projects(){return `<div class="toolbar"><button data-form="project">+ Novo projeto</button></div><div class="card"><h2>Projetos</h2>${data.projects.map(p=>`<div class="item"><b>${esc(p.name)}</b><span>${esc(data.clients.find(c=>c.id===p.client_id)?.name||'')} · ${esc(p.kind)} · ${p.tracks} faixa(s) · ${esc(p.status)} ${p.deadline?'· Prazo: '+esc(p.deadline):''}</span></div>`).join('')||'Nenhum projeto cadastrado.'}</div>`;}
-function tasks(){return `${admin()?'<div class="toolbar"><button data-form="task">+ Distribuir tarefa</button></div>':''}<div class="card"><h2>Tarefas — todos visualizam</h2>${data.tasks.map(t=>`<div class="item"><div><b>${esc(t.title)}</b><span>${esc(project(t.project_id))} · ${esc(name(t.assignee))} · ${esc(t.status)} ${t.deadline?'· '+esc(t.deadline):''}</span></div>${admin()||t.assignee===me.id?`<button class="secondary" data-update-task="${t.id}">Atualizar</button>`:''}</div>`).join('')||'Nenhuma tarefa cadastrada.'}</div>`;}
-function bookings(){return `<div class="toolbar"><button data-form="booking">+ Nova reserva</button></div><div class="card"><h2>Agenda compartilhada</h2><p>Os conflitos de sala ou profissional são bloqueados no banco de dados, inclusive quando duas pessoas tentam reservar simultaneamente.</p>${data.bookings.slice().sort((a,b)=>a.starts_at.localeCompare(b.starts_at)).map(b=>`<div class="item"><div><b>${esc(data.rooms.find(r=>r.id===b.room_id)?.name||'Sala')} · ${esc(b.service)}</b><span>${short(b.starts_at)} até ${short(b.ends_at)} · ${esc(name(b.professional_id))} · ${esc(project(b.project_id))}</span></div>${admin()||b.created_by===me.id?`<button class="danger" data-cancel="${b.id}">Cancelar</button>`:''}</div>`).join('')||'Sem reservas.'}</div>`;}
-function rooms(){return `<div class="cards">${data.rooms.map(r=>`<section class="card"><h2>${esc(r.name)}</h2><p>${esc(r.kind)}</p><p><b>Prioridade:</b> ${esc(r.priority)}</p><p>Todas as salas aceitam as seis categorias de serviço. A Sala 03 tem prioridade de mixagem/masterização e pode captar voz, guitarra e baixo.</p></section>`).join('')}</div>`;}
-function finance(){if(!admin())return '';let projectOptions=data.projects.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('');return `<div class="toolbar"><label>Projeto <select id="financeProject"><option value="">Selecione</option>${projectOptions}</select></label><button id="template">Aplicar modelo CD 15 faixas (R$ 3.000)</button></div><div id="financeResult" class="card"><p>Selecione um projeto para ver o financeiro.</p></div>`;}
-function financeDetail(pid){let f=data.project_finance.find(x=>x.project_id===pid);const entries=data.finance_entries.filter(x=>x.project_id===pid);const sum=entries.reduce((s,r)=>s+Number(r.amount),0), paid=entries.filter(x=>x.paid).reduce((s,r)=>s+Number(r.amount),0);const margin=Number(f?.contract_amount||0)-sum;return `<h2>${esc(project(pid))}</h2><form id="contractForm" class="finance-contract"><label>Valor contratado (R$)<input name="contract_amount" type="number" step="0.01" min="0" value="${f?esc(f.contract_amount):''}" placeholder="Informe o valor" required></label><button type="submit">${f?'Salvar alteração de valor':'Definir valor do projeto'}</button></form>${f?`<p>Valor contratado: <b>${cash(f.contract_amount)}</b> · Cachês e custos: <b>${cash(sum)}</b> · Margem estimada: <b>${cash(margin)}</b></p><p>Pagamentos marcados: ${cash(paid)} · Pendentes: ${cash(sum-paid)}. A margem não representa lucro líquido definitivo.</p>${entries.map(e=>`<div class="item"><div><b>${esc(e.label)}</b><span>${esc(e.kind)} · ${cash(e.amount)}</span></div><button class="secondary" data-payment="${e.id}">${e.paid?'Pago ✓':'Marcar pago'}</button></div>`).join('')}`:'<p>Este projeto ainda não tem lançamentos.</p>'}`;}
-async function saveContract(e,pid){
- e.preventDefault();
- if(!admin()||!pid)return;
- const amount=Number(new FormData(e.currentTarget).get('contract_amount'));
- if(!Number.isFinite(amount)||amount<0)return alert('Informe um valor válido.');
- const {error}=await db.from('project_finance').upsert({project_id:pid,contract_amount:amount,updated_at:new Date().toISOString()},{onConflict:'project_id'});
- if(valid(error)){await load();showFinance(pid);}
+const esc = x => String(x ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const cash = n => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number(n) || 0);
+const short = d => d ? new Date(d).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '—';
+const name = id => data.profiles.find(p => p.id === id)?.display_name || 'Não atribuído';
+const project = id => data.projects.find(p => p.id === id)?.name || '—';
+const opt = (rows, val = 'id', label = 'name', selected = '') => rows.map(r =>
+  `<option value="${esc(r[val])}"${String(r[val]) === String(selected) ? ' selected' : ''}>${esc(r[label])}</option>`).join('');
+const optionsFrom = (values, selected = '') => {
+  const list = values.includes(selected) || !selected ? values : [selected, ...values];
+  return list.map(v => `<option value="${esc(v)}"${v === selected ? ' selected' : ''}>${esc(v)}</option>`).join('');
+};
+const admin = () => profile?.role === 'admin';
+const canEdit = row => admin() || (!!row?.created_by && row.created_by === me?.id);
+const valid = e => { if (e) alert(e.message || String(e)); return !e; };
+// Valor para <input type="datetime-local"> no horário local do aparelho.
+const localInput = d => {
+  if (!d) return '';
+  const date = new Date(d);
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+};
+const logoImg = cls => `<img class="${cls}" src="/logo.svg" alt="DR5 Estúdio">`;
+const head = t => `<header><div class="brand">${logoImg('logo-header')}<div><b>DR5 <span>Manager</span></b><small>${esc(t)}</small></div></div><div class="right">${esc(profile?.display_name || '')} <button class="secondary" id="logout">Sair</button></div></header>`;
+
+function loginPage() {
+  root.innerHTML = `<main class="auth card">${logoImg('logo-auth')}<h1>DR5 Manager</h1><p>Entre com a conta criada pelo administrador do estúdio.</p>
+    <form id="loginForm"><label>E-mail<input name="email" type="email" autocomplete="username" required></label>
+    <label>Senha<input name="password" type="password" autocomplete="current-password" required></label>
+    <button>Entrar</button> <button class="secondary" type="button" id="forgot">Esqueci minha senha</button><div id="msg"></div></form></main>`;
+  document.querySelector('#loginForm').onsubmit = async ev => {
+    ev.preventDefault();
+    const f = new FormData(ev.currentTarget);
+    const { error } = await db.auth.signInWithPassword({ email: f.get('email'), password: f.get('password') });
+    if (error) document.querySelector('#msg').textContent = 'Não foi possível entrar. Confira os dados.';
+    else await start();
+  };
+  document.querySelector('#forgot').onclick = async () => {
+    const email = document.querySelector('input[name="email"]').value.trim();
+    const msg = document.querySelector('#msg');
+    if (!email) { msg.textContent = 'Digite seu e-mail acima e toque em "Esqueci minha senha" de novo.'; return; }
+    const { error } = await db.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin });
+    msg.textContent = error
+      ? 'Não foi possível enviar o e-mail de recuperação. Confira o e-mail e tente de novo.'
+      : 'Se esse e-mail tiver conta no DR5 Manager, você vai receber um link para criar uma nova senha.';
+  };
 }
-function showFinance(pid){const host=document.querySelector('#financeResult');if(!host)return;host.innerHTML=pid?financeDetail(pid):'<p>Selecione um projeto para ver o financeiro.</p>';const form=host.querySelector('#contractForm');if(form)form.onsubmit=e=>saveContract(e,pid);}
-const sections=[['dashboard','Painel'],['clients','Clientes'],['projects','Projetos'],['tasks','Tarefas'],['bookings','Agenda'],['rooms','Salas'],['finance','Financeiro']];
-function render(){root.innerHTML=`${head('Gestão colaborativa do estúdio')}<nav>${sections.filter(x=>x[0]!=='finance'||admin()).map(([id,n])=>`<button class="${id===tab?'active':''}" data-tab="${id}">${n}</button>`).join('')}</nav><main>${({dashboard,clients,projects,tasks,bookings,rooms,finance}[tab]||dashboard)()}</main><footer>DR5 Manager — aplicativo on-line • Os dados são compartilhados pelo Supabase.</footer><div id="modalRoot"></div>`;document.querySelector('#logout').onclick=()=>db.auth.signOut().then(()=>{me=null;profile=null;loginPage();});document.querySelectorAll('[data-tab]').forEach(e=>e.onclick=()=>{tab=e.dataset.tab;render();});document.querySelectorAll('[data-form]').forEach(e=>e.onclick=()=>form(e.dataset.form));document.querySelectorAll('[data-update-task]').forEach(e=>e.onclick=()=>updateTask(e.dataset.updateTask));document.querySelectorAll('[data-cancel]').forEach(e=>e.onclick=()=>cancelBooking(e.dataset.cancel));if(tab==='finance'){const sel=document.querySelector('#financeProject');sel.onchange=()=>showFinance(sel.value);document.querySelector('#template').onclick=()=>applyTemplate(sel.value);document.querySelector('#financeResult').onclick=async e=>{let id=e.target.dataset.payment;if(!id)return;const x=data.finance_entries.find(x=>x.id===id);if(!x)return;const {error}=await db.from('finance_entries').update({paid:!x.paid}).eq('id',id);if(valid(error)){await load();showFinance(sel.value);}};}}
-function modal(title,fields,submit){let host=document.querySelector('#modalRoot');host.innerHTML=`<div class="overlay"><form id="modal" class="card"><h2>${esc(title)}</h2>${fields}<div class="toolbar"><button>Salvar</button><button class="secondary" type="button" id="close">Cancelar</button></div><p id="modalError"></p></form></div>`;document.querySelector('#close').onclick=()=>host.innerHTML='';document.querySelector('#modal').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.currentTarget);const error=await submit(f);if(error){document.querySelector('#modalError').textContent=error.message||String(error);}else{host.innerHTML='';await refresh();}};}
-const field=(label,name,type='text',extra='')=>`<label>${label}<input name="${name}" type="${type}" ${extra} required></label>`;
-const select=(label,name,options)=>`<label>${label}<select name="${name}" required>${options}</select></label>`;
-function form(what){if(what==='client')return modal('Novo cliente',field('Artista / cliente','name')+`<label>Contato<input name="contact" type="text"></label>`,async f=>(await db.from('clients').insert({name:f.get('name'),contact:f.get('contact')||'',created_by:me.id})).error);
-if(what==='project'){if(!data.clients.length)return alert('Cadastre primeiro um cliente.');return modal('Novo projeto',select('Cliente','client_id',opt(data.clients))+field('Nome do projeto','name')+select('Modalidade','kind',['CD promocional','EP / álbum','Single','Serviço avulso'].map(x=>`<option>${x}</option>`).join(''))+field('Quantidade de faixas','tracks','number','min="1" max="200" value="15"')+field('Valor contratado (R$)','contract_amount','number','min="0" step="0.01" placeholder="Ex.: 3000"')+`<small>O valor ficará visível somente no Financeiro do administrador e poderá ser alterado depois.</small><label>Prazo (opcional)<input type="date" name="deadline"></label>`,async f=>(await db.rpc('create_project_with_amount',{p_client_id:f.get('client_id'),p_name:f.get('name'),p_kind:f.get('kind'),p_tracks:Number(f.get('tracks')),p_deadline:f.get('deadline')||null,p_amount:Number(f.get('contract_amount'))})).error);}
-if(what==='task'){if(!admin())return;if(!data.projects.length)return alert('Cadastre um projeto primeiro.');return modal('Distribuir tarefa',select('Projeto','project_id',opt(data.projects))+field('Atividade','title')+select('Responsável','assignee','<option value="">Não atribuído</option>'+data.profiles.map(p=>`<option value="${p.id}">${esc(p.display_name)}</option>`).join(''))+`<label>Faixa nº (opcional)<input type="number" name="track_number" min="1" max="200"></label><label>Prazo (opcional)<input type="date" name="deadline"></label>`,async f=>(await db.from('tasks').insert({project_id:f.get('project_id'),title:f.get('title'),assignee:f.get('assignee')||null,track_number:f.get('track_number')?Number(f.get('track_number')):null,deadline:f.get('deadline')||null})).error);}
-if(what==='booking')return modal('Agendar sala',select('Sala','room_id',data.rooms.map(r=>`<option value="${r.id}">${esc(r.name)}</option>`).join(''))+select('Profissional','professional_id',data.profiles.map(p=>`<option value="${p.id}">${esc(p.display_name)}</option>`).join(''))+select('Projeto (opcional)','project_id','<option value="">Sem projeto</option>'+opt(data.projects))+select('Serviço','service',['Produção musical','Captação','Edição','Afinação vocal','Mixagem','Masterização'].map(x=>`<option>${x}</option>`).join(''))+field('Início','starts_at','datetime-local')+field('Fim','ends_at','datetime-local'),async f=>{const start=new Date(f.get('starts_at')),end=new Date(f.get('ends_at'));if(!(start<end))return new Error('A data final deve ser posterior ao início.');let {error}=await db.from('bookings').insert({room_id:Number(f.get('room_id')),professional_id:f.get('professional_id'),project_id:f.get('project_id')||null,service:f.get('service'),starts_at:start.toISOString(),ends_at:end.toISOString(),created_by:me.id});if(error?.code==='23P01')return new Error('Horário ocupado: conflito de sala ou profissional.');return error;});}
-async function updateTask(id){const t=data.tasks.find(x=>x.id===id);if(!t)return;modal('Atualizar tarefa',select('Status','status',['Pendente','Em andamento','Bloqueada','Em revisão','Concluída'].map(s=>`<option ${t.status===s?'selected':''}>${s}</option>`).join(''))+`<label>Observações<textarea name="notes" rows="4">${esc(t.notes)}</textarea></label>`,async f=>(await db.from('tasks').update({status:f.get('status'),notes:f.get('notes')}).eq('id',id)).error);}
-async function cancelBooking(id){if(!confirm('Cancelar esta reserva?'))return;const {error}=await db.from('bookings').delete().eq('id',id);if(valid(error))await refresh();}
-async function applyTemplate(pid){if(!pid)return alert('Selecione um projeto.');if(!confirm('Aplicar o modelo de R$ 3.000? Isso substitui os lançamentos e pagamentos existentes deste projeto.'))return;const {error}=await db.rpc('apply_cd15_template',{p_project_id:pid});if(valid(error)){await load();showFinance(pid);}}
-let busy=false;async function refresh(){if(busy)return;busy=true;try{if(await load())render();}finally{busy=false;}}
-let channel=null;async function start(){const {data:{user}}=await db.auth.getUser();if(!user){loginPage();return;}me=user;const r=await db.from('profiles').select('*').eq('id',me.id).single();if(r.error||!r.data){root.innerHTML='<main class="card">Não foi possível carregar o perfil. Consulte o administrador.</main>';return;}profile=r.data;await refresh();if(channel)await db.removeChannel(channel);channel=db.channel('dr5-updates');for(const table of ['clients','projects','tasks','bookings','project_finance','finance_entries'])channel.on('postgres_changes',{event:'*',schema:'public',table},()=>refresh());channel.subscribe();}
-if(!configured){root.innerHTML='<main class="auth card"><h1>Configuração necessária</h1><p>Preencha <code>VITE_SUPABASE_URL</code> e <code>VITE_SUPABASE_ANON_KEY</code> no arquivo <code>.env</code> e publique novamente.</p></main>';}else{start();db.auth.onAuthStateChange((event)=>{if(event==='SIGNED_OUT'){me=null;profile=null;loginPage();}});}
+
+function recoveryPage() {
+  root.innerHTML = `<main class="auth card">${logoImg('logo-auth')}<h1>Nova senha</h1><p>Digite a nova senha da sua conta.</p>
+    <form id="recoveryForm"><label>Nova senha<input name="password" type="password" autocomplete="new-password" required></label>
+    <button>Salvar nova senha</button><div id="msg"></div></form></main>`;
+  document.querySelector('#recoveryForm').onsubmit = async ev => {
+    ev.preventDefault();
+    const f = new FormData(ev.currentTarget);
+    const { error } = await db.auth.updateUser({ password: f.get('password') });
+    if (error) { document.querySelector('#msg').textContent = 'Não foi possível salvar a nova senha. Peça um novo link e tente de novo.'; return; }
+    history.replaceState(null, '', window.location.pathname);
+    await start();
+  };
+}
+
+async function load() {
+  const names = ['profiles', 'rooms', 'clients', 'projects', 'tasks', 'bookings'];
+  if (admin()) names.push('project_finance', 'finance_entries');
+  else { data.project_finance = []; data.finance_entries = []; }
+  const res = await Promise.all(names.map(n => db.from(n).select('*')));
+  const err = res.find(r => r.error);
+  if (err) { valid(err.error); return false; }
+  names.forEach((n, i) => data[n] = res[i].data || []);
+  return true;
+}
+
+function dashboard() {
+  const ongoing = data.projects.filter(p => p.status !== 'Concluído' && p.status !== 'Arquivado').length;
+  const pending = data.tasks.filter(t => t.status !== 'Concluída').length;
+  const b = data.bookings.filter(x => x.starts_at >= new Date().toISOString()).length;
+  return `<div class="stats"><div class="card"><b>${ongoing}</b><span>Projetos abertos</span></div>
+    <div class="card"><b>${pending}</b><span>Tarefas pendentes</span></div>
+    <div class="card"><b>${b}</b><span>Reservas futuras</span></div>
+    <div class="card"><b>${data.rooms.length}</b><span>Salas cadastradas</span></div></div>
+    <div class="card"><h2>Projetos recentes</h2>${data.projects.slice().reverse().slice(0, 10).map(p =>
+      `<div class="item"><b>${esc(p.name)}</b><span>${esc(p.kind)} · ${esc(p.tracks)} faixa(s) · ${esc(p.status)}</span></div>`).join('') || 'Ainda não há projetos.'}</div>`;
+}
+
+function clients() {
+  return `<div class="toolbar"><button data-form="client">+ Novo cliente</button></div>
+    <div class="card"><h2>Clientes</h2>${data.clients.map(c =>
+      `<div class="item"><div><b>${esc(c.name)}</b><span>${esc(c.contact)} · cadastrado por ${esc(name(c.created_by))}</span></div>
+      ${canEdit(c) ? `<button class="secondary" data-edit-client="${esc(c.id)}">Editar</button>` : ''}</div>`).join('') || 'Nenhum cliente cadastrado.'}</div>`;
+}
+
+function projects() {
+  return `<div class="toolbar"><button data-form="project">+ Novo projeto</button></div>
+    <div class="card"><h2>Projetos</h2>${data.projects.map(p =>
+      `<div class="item"><div><b>${esc(p.name)}</b><span>${esc(data.clients.find(c => c.id === p.client_id)?.name || '')} · ${esc(p.kind)} · ${esc(p.tracks)} faixa(s) · ${esc(p.status)}${p.deadline ? ' · Prazo: ' + esc(p.deadline) : ''}</span></div>
+      ${canEdit(p) ? `<button class="secondary" data-edit-project="${esc(p.id)}">Editar</button>` : ''}</div>`).join('') || 'Nenhum projeto cadastrado.'}</div>`;
+}
+
+function tasks() {
+  return `${admin() ? '<div class="toolbar"><button data-form="task">+ Distribuir tarefa</button></div>' : ''}
+    <div class="card"><h2>Tarefas — todos visualizam</h2>${data.tasks.map(t =>
+      `<div class="item"><div><b>${esc(t.title)}</b><span>${esc(project(t.project_id))} · ${esc(name(t.assignee))} · ${esc(t.status)}${t.deadline ? ' · ' + esc(t.deadline) : ''}</span></div>
+      ${admin() || t.assignee === me.id ? `<button class="secondary" data-update-task="${esc(t.id)}">Atualizar</button>` : ''}</div>`).join('') || 'Nenhuma tarefa cadastrada.'}</div>`;
+}
+
+function bookings() {
+  return `<div class="toolbar"><button data-form="booking">+ Nova reserva</button></div>
+    <div class="card"><h2>Agenda compartilhada</h2><p>Os conflitos de sala ou profissional são bloqueados no banco de dados, inclusive quando duas pessoas tentam reservar simultaneamente.</p>
+    ${data.bookings.slice().sort((a, b) => a.starts_at.localeCompare(b.starts_at)).map(b =>
+      `<div class="item"><div><b>${esc(data.rooms.find(r => r.id === b.room_id)?.name || 'Sala')} · ${esc(b.service)}</b>
+      <span>${short(b.starts_at)} até ${short(b.ends_at)} · ${esc(name(b.professional_id))} · ${esc(project(b.project_id))}</span></div>
+      ${canEdit(b) ? `<span><button class="secondary" data-edit-booking="${esc(b.id)}">Editar</button> <button class="danger" data-cancel="${esc(b.id)}">Cancelar</button></span>` : ''}</div>`).join('') || 'Sem reservas.'}</div>`;
+}
+
+function rooms() {
+  return `<div class="cards">${data.rooms.map(r => {
+    const sala03 = /\b0?3\b/.test(String(r.name || ''));
+    return `<section class="card"><h2>${esc(r.name)}</h2><p>${esc(r.kind)}</p>
+      ${r.priority ? `<p><b>Prioridade:</b> ${esc(r.priority)}</p>` : ''}
+      <p>${sala03
+        ? 'A Sala 03 tem prioridade de mixagem/masterização e pode captar voz, guitarra e baixo.'
+        : 'Disponível para as seis categorias de serviço, conforme a agenda compartilhada.'}</p></section>`;
+  }).join('')}</div>`;
+}
+
+function finance() {
+  if (!admin()) return '';
+  const projectOptions = data.projects.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
+  return `<div class="toolbar"><label>Projeto <select id="financeProject"><option value="">Selecione</option>${projectOptions}</select></label>
+    <button id="template">Aplicar modelo CD 15 faixas (R$ 3.000)</button></div>
+    <div id="financeResult" class="card"><p>Selecione um projeto para ver o financeiro.</p></div>`;
+}
+
+function financeDetail(pid) {
+  const f = data.project_finance.find(x => x.project_id === pid);
+  const entries = data.finance_entries.filter(x => x.project_id === pid);
+  const sum = entries.reduce((s, r) => s + Number(r.amount), 0);
+  const paid = entries.filter(x => x.paid).reduce((s, r) => s + Number(r.amount), 0);
+  const margin = Number(f?.contract_amount || 0) - sum;
+  return `<h2>${esc(project(pid))}</h2>
+    <form id="contractForm" class="finance-contract"><label>Valor contratado (R$)
+    <input name="contract_amount" type="number" step="0.01" min="0" value="${f ? esc(f.contract_amount) : ''}" placeholder="Informe o valor" required></label>
+    <button type="submit">${f ? 'Salvar alteração de valor' : 'Definir valor do projeto'}</button></form>
+    <div class="toolbar"><button data-new-entry="1">+ Novo lançamento</button></div>
+    ${f ? `<p>Valor contratado: <b>${cash(f.contract_amount)}</b> · Cachês e custos: <b>${cash(sum)}</b> · Margem estimada: <b>${cash(margin)}</b></p>
+    <p>Pagamentos marcados: ${cash(paid)} · Pendentes: ${cash(sum - paid)}. A margem não representa lucro líquido definitivo.</p>` : ''}
+    ${entries.map(e => `<div class="item"><div><b>${esc(e.label)}</b><span>${esc(e.kind)} · ${cash(e.amount)}</span></div>
+      <span><button class="secondary" data-payment="${esc(e.id)}">${e.paid ? 'Pago ✓' : 'Marcar pago'}</button>
+      <button class="secondary" data-edit-entry="${esc(e.id)}">Editar</button>
+      <button class="danger" data-delete-entry="${esc(e.id)}">Excluir</button></span></div>`).join('')
+      || '<p>Este projeto ainda não tem lançamentos.</p>'}`;
+}
+
+async function saveContract(e, pid) {
+  e.preventDefault();
+  if (!admin() || !pid) return;
+  const amount = Number(new FormData(e.currentTarget).get('contract_amount'));
+  if (!Number.isFinite(amount) || amount < 0) return alert('Informe um valor válido.');
+  const { error } = await db.from('project_finance')
+    .upsert({ project_id: pid, contract_amount: amount, updated_at: new Date().toISOString() }, { onConflict: 'project_id' });
+  if (valid(error)) { await load(); showFinance(pid); }
+}
+
+function showFinance(pid) {
+  const host = document.querySelector('#financeResult');
+  if (!host) return;
+  host.innerHTML = pid ? financeDetail(pid) : '<p>Selecione um projeto para ver o financeiro.</p>';
+  const form = host.querySelector('#contractForm');
+  if (form) form.onsubmit = e => saveContract(e, pid);
+}
+
+function entryForm(pid, entry = null) {
+  const fields = field('Descrição', 'label', 'text', `value="${esc(entry?.label || '')}"`)
+    + field('Tipo', 'kind', 'text', `value="${esc(entry?.kind || '')}" placeholder="Ex.: cachê, custo operacional"`)
+    + field('Valor (R$)', 'amount', 'number', `min="0" step="0.01" value="${esc(entry?.amount ?? '')}"`)
+    + `<label><input name="paid" type="checkbox" style="display:inline;width:auto"${entry?.paid ? ' checked' : ''}> Já pago</label>`;
+  modal(entry ? 'Editar lançamento' : 'Novo lançamento', fields, async f => {
+    const row = {
+      label: f.get('label'), kind: f.get('kind'),
+      amount: Number(f.get('amount')), paid: !!f.get('paid'),
+    };
+    if (!Number.isFinite(row.amount) || row.amount < 0) return new Error('Informe um valor válido.');
+    return entry
+      ? (await db.from('finance_entries').update(row).eq('id', entry.id)).error
+      : (await db.from('finance_entries').insert({ ...row, project_id: pid })).error;
+  }, async () => { await load(); showFinance(pid); });
+}
+
+const sections = [['dashboard', 'Painel'], ['clients', 'Clientes'], ['projects', 'Projetos'], ['tasks', 'Tarefas'], ['bookings', 'Agenda'], ['rooms', 'Salas'], ['finance', 'Financeiro']];
+
+function render() {
+  root.innerHTML = `${head('Gestão colaborativa do estúdio')}
+    <nav>${sections.filter(x => x[0] !== 'finance' || admin()).map(([id, n]) =>
+      `<button class="${id === tab ? 'active' : ''}" data-tab="${id}">${n}</button>`).join('')}</nav>
+    <main>${({ dashboard, clients, projects, tasks, bookings, rooms, finance }[tab] || dashboard)()}</main>
+    <footer>DR5 Manager — aplicativo on-line • Os dados são compartilhados pelo Supabase.</footer><div id="modalRoot"></div>`;
+  document.querySelector('#logout').onclick = () => db.auth.signOut().then(() => { me = null; profile = null; loginPage(); });
+  document.querySelectorAll('[data-tab]').forEach(e => e.onclick = () => { tab = e.dataset.tab; render(); });
+  document.querySelectorAll('[data-form]').forEach(e => e.onclick = () => form(e.dataset.form));
+  document.querySelectorAll('[data-edit-client]').forEach(e => e.onclick = () => editClient(e.dataset.editClient));
+  document.querySelectorAll('[data-edit-project]').forEach(e => e.onclick = () => editProject(e.dataset.editProject));
+  document.querySelectorAll('[data-update-task]').forEach(e => e.onclick = () => updateTask(e.dataset.updateTask));
+  document.querySelectorAll('[data-edit-booking]').forEach(e => e.onclick = () => editBooking(e.dataset.editBooking));
+  document.querySelectorAll('[data-cancel]').forEach(e => e.onclick = () => cancelBooking(e.dataset.cancel));
+  if (tab === 'finance') {
+    const sel = document.querySelector('#financeProject');
+    sel.onchange = () => showFinance(sel.value);
+    document.querySelector('#template').onclick = () => applyTemplate(sel.value);
+    document.querySelector('#financeResult').onclick = async e => {
+      const pid = sel.value;
+      if (e.target.dataset.newEntry) return entryForm(pid);
+      if (e.target.dataset.editEntry) {
+        const entry = data.finance_entries.find(x => String(x.id) === e.target.dataset.editEntry);
+        if (entry) entryForm(pid, entry);
+        return;
+      }
+      if (e.target.dataset.deleteEntry) {
+        if (!confirm('Excluir este lançamento?')) return;
+        const { error } = await db.from('finance_entries').delete().eq('id', e.target.dataset.deleteEntry);
+        if (valid(error)) { await load(); showFinance(pid); }
+        return;
+      }
+      const id = e.target.dataset.payment;
+      if (!id) return;
+      const x = data.finance_entries.find(x => String(x.id) === id);
+      if (!x) return;
+      const { error } = await db.from('finance_entries').update({ paid: !x.paid }).eq('id', id);
+      if (valid(error)) { await load(); showFinance(pid); }
+    };
+  }
+}
+
+function modal(title, fields, submit, onSuccess = null) {
+  const host = document.querySelector('#modalRoot');
+  host.innerHTML = `<div class="overlay"><form id="modal" class="card"><h2>${esc(title)}</h2>${fields}
+    <div class="toolbar"><button>Salvar</button><button class="secondary" type="button" id="close">Cancelar</button></div>
+    <p id="modalError"></p></form></div>`;
+  document.querySelector('#close').onclick = () => host.innerHTML = '';
+  document.querySelector('#modal').onsubmit = async e => {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    const error = await submit(f);
+    if (error) document.querySelector('#modalError').textContent = error.message || String(error);
+    else { host.innerHTML = ''; if (onSuccess) await onSuccess(); else await refresh(); }
+  };
+}
+
+const field = (label, name, type = 'text', extra = '') => `<label>${label}<input name="${name}" type="${type}" ${extra} required></label>`;
+const select = (label, name, options, required = true) => `<label>${label}<select name="${name}"${required ? ' required' : ''}>${options}</select></label>`;
+
+const PROJECT_KINDS = ['CD promocional', 'EP / álbum', 'Single', 'Serviço avulso'];
+const PROJECT_STATUSES = ['Em andamento', 'Pendente', 'Em revisão', 'Concluído', 'Arquivado'];
+const TASK_STATUSES = ['Pendente', 'Em andamento', 'Bloqueada', 'Em revisão', 'Concluída'];
+const SERVICES = ['Produção musical', 'Captação', 'Edição', 'Afinação vocal', 'Mixagem', 'Masterização'];
+
+function bookingFields(b = {}) {
+  return select('Sala', 'room_id', opt(data.rooms, 'id', 'name', b.room_id))
+    + select('Profissional', 'professional_id', opt(data.profiles, 'id', 'display_name', b.professional_id))
+    + select('Projeto (opcional)', 'project_id',
+        `<option value=""${!b.project_id ? ' selected' : ''}>Sem projeto</option>` + opt(data.projects, 'id', 'name', b.project_id), false)
+    + select('Serviço', 'service', optionsFrom(SERVICES, b.service || ''))
+    + field('Início', 'starts_at', 'datetime-local', `value="${esc(localInput(b.starts_at))}"`)
+    + field('Fim', 'ends_at', 'datetime-local', `value="${esc(localInput(b.ends_at))}"`);
+}
+
+async function saveBooking(f, id = null) {
+  const start = new Date(f.get('starts_at')), end = new Date(f.get('ends_at'));
+  if (!(start < end)) return new Error('A data final deve ser posterior ao início.');
+  const row = {
+    room_id: Number(f.get('room_id')), professional_id: f.get('professional_id'),
+    project_id: f.get('project_id') || null, service: f.get('service'),
+    starts_at: start.toISOString(), ends_at: end.toISOString(),
+  };
+  const { error } = id
+    ? await db.from('bookings').update(row).eq('id', id)
+    : await db.from('bookings').insert({ ...row, created_by: me.id });
+  if (error?.code === '23P01') return new Error('Horário ocupado: conflito de sala ou profissional.');
+  return error;
+}
+
+function form(what) {
+  if (what === 'client') return modal('Novo cliente',
+    field('Artista / cliente', 'name') + '<label>Contato<input name="contact" type="text"></label>',
+    async f => (await db.from('clients').insert({ name: f.get('name'), contact: f.get('contact') || '', created_by: me.id })).error);
+
+  if (what === 'project') {
+    if (!data.clients.length) return alert('Cadastre primeiro um cliente.');
+    return modal('Novo projeto',
+      select('Cliente', 'client_id', opt(data.clients))
+      + field('Nome do projeto', 'name')
+      + select('Modalidade', 'kind', optionsFrom(PROJECT_KINDS))
+      + field('Quantidade de faixas', 'tracks', 'number', 'min="1" max="200" value="15"')
+      + field('Valor contratado (R$)', 'contract_amount', 'number', 'min="0" step="0.01" placeholder="Ex.: 3000"')
+      + '<small>O valor ficará visível somente no Financeiro do administrador e poderá ser alterado depois.</small>'
+      + '<label>Prazo (opcional)<input type="date" name="deadline"></label>',
+      async f => (await db.rpc('create_project_with_amount', {
+        p_client_id: f.get('client_id'), p_name: f.get('name'), p_kind: f.get('kind'),
+        p_tracks: Number(f.get('tracks')), p_deadline: f.get('deadline') || null,
+        p_amount: Number(f.get('contract_amount')),
+      })).error);
+  }
+
+  if (what === 'task') {
+    if (!admin()) return;
+    if (!data.projects.length) return alert('Cadastre um projeto primeiro.');
+    return modal('Distribuir tarefa',
+      select('Projeto', 'project_id', opt(data.projects))
+      + field('Atividade', 'title')
+      + select('Responsável', 'assignee',
+          '<option value="">Não atribuído</option>' + opt(data.profiles, 'id', 'display_name'), false)
+      + '<label>Faixa nº (opcional)<input type="number" name="track_number" min="1" max="200"></label>'
+      + '<label>Prazo (opcional)<input type="date" name="deadline"></label>',
+      async f => (await db.from('tasks').insert({
+        project_id: f.get('project_id'), title: f.get('title'),
+        assignee: f.get('assignee') || null,
+        track_number: f.get('track_number') ? Number(f.get('track_number')) : null,
+        deadline: f.get('deadline') || null,
+      })).error);
+  }
+
+  if (what === 'booking') return modal('Agendar sala', bookingFields(), f => saveBooking(f));
+}
+
+function editClient(id) {
+  const c = data.clients.find(x => String(x.id) === String(id));
+  if (!c) return;
+  modal('Editar cliente',
+    field('Artista / cliente', 'name', 'text', `value="${esc(c.name)}"`)
+    + `<label>Contato<input name="contact" type="text" value="${esc(c.contact || '')}"></label>`,
+    async f => (await db.from('clients')
+      .update({ name: f.get('name'), contact: f.get('contact') || '' }).eq('id', c.id)).error);
+}
+
+function editProject(id) {
+  const p = data.projects.find(x => String(x.id) === String(id));
+  if (!p) return;
+  modal('Editar projeto',
+    select('Cliente', 'client_id', opt(data.clients, 'id', 'name', p.client_id))
+    + field('Nome do projeto', 'name', 'text', `value="${esc(p.name)}"`)
+    + select('Modalidade', 'kind', optionsFrom(PROJECT_KINDS, p.kind || ''))
+    + field('Quantidade de faixas', 'tracks', 'number', `min="1" max="200" value="${esc(p.tracks ?? '')}"`)
+    + select('Status', 'status', optionsFrom(PROJECT_STATUSES, p.status || ''))
+    + `<label>Prazo (opcional)<input type="date" name="deadline" value="${esc(String(p.deadline || '').slice(0, 10))}"></label>`,
+    async f => (await db.from('projects').update({
+      client_id: f.get('client_id'), name: f.get('name'), kind: f.get('kind'),
+      tracks: Number(f.get('tracks')), status: f.get('status'),
+      deadline: f.get('deadline') || null,
+    }).eq('id', p.id)).error);
+}
+
+async function updateTask(id) {
+  const t = data.tasks.find(x => String(x.id) === String(id));
+  if (!t) return;
+  const statusAndNotes = select('Status', 'status', optionsFrom(TASK_STATUSES, t.status || ''))
+    + `<label>Observações<textarea name="notes" rows="4">${esc(t.notes)}</textarea></label>`;
+  if (!admin()) {
+    return modal('Atualizar tarefa', statusAndNotes,
+      async f => (await db.from('tasks')
+        .update({ status: f.get('status'), notes: f.get('notes') }).eq('id', t.id)).error);
+  }
+  modal('Atualizar tarefa',
+    field('Atividade', 'title', 'text', `value="${esc(t.title)}"`)
+    + select('Responsável', 'assignee',
+        `<option value=""${!t.assignee ? ' selected' : ''}>Não atribuído</option>`
+        + opt(data.profiles, 'id', 'display_name', t.assignee), false)
+    + `<label>Faixa nº (opcional)<input type="number" name="track_number" min="1" max="200" value="${esc(t.track_number ?? '')}"></label>`
+    + `<label>Prazo (opcional)<input type="date" name="deadline" value="${esc(String(t.deadline || '').slice(0, 10))}"></label>`
+    + statusAndNotes,
+    async f => (await db.from('tasks').update({
+      title: f.get('title'), assignee: f.get('assignee') || null,
+      track_number: f.get('track_number') ? Number(f.get('track_number')) : null,
+      deadline: f.get('deadline') || null,
+      status: f.get('status'), notes: f.get('notes'),
+    }).eq('id', t.id)).error);
+}
+
+function editBooking(id) {
+  const b = data.bookings.find(x => String(x.id) === String(id));
+  if (!b) return;
+  modal('Editar reserva', bookingFields(b), f => saveBooking(f, b.id));
+}
+
+async function cancelBooking(id) {
+  if (!confirm('Cancelar esta reserva?')) return;
+  const { error } = await db.from('bookings').delete().eq('id', id);
+  if (valid(error)) await refresh();
+}
+
+async function applyTemplate(pid) {
+  if (!pid) return alert('Selecione um projeto.');
+  if (!confirm('Aplicar o modelo de R$ 3.000? Isso substitui os lançamentos e pagamentos existentes deste projeto.')) return;
+  const { error } = await db.rpc('apply_cd15_template', { p_project_id: pid });
+  if (valid(error)) { await load(); showFinance(pid); }
+}
+
+let busy = false;
+async function refresh() {
+  if (busy) return;
+  busy = true;
+  try { if (await load()) render(); } finally { busy = false; }
+}
+
+let channel = null;
+async function start() {
+  if (window.location.hash.includes('type=recovery')) { recoveryPage(); return; }
+  const { data: { user } } = await db.auth.getUser();
+  if (!user) { loginPage(); return; }
+  me = user;
+  const r = await db.from('profiles').select('*').eq('id', me.id).single();
+  if (r.error || !r.data) {
+    root.innerHTML = '<main class="card">Não foi possível carregar o perfil. Consulte o administrador.</main>';
+    return;
+  }
+  profile = r.data;
+  await refresh();
+  if (channel) await db.removeChannel(channel);
+  channel = db.channel('dr5-updates');
+  for (const table of ['clients', 'projects', 'tasks', 'bookings', 'project_finance', 'finance_entries']) {
+    channel.on('postgres_changes', { event: '*', schema: 'public', table }, () => refresh());
+  }
+  channel.subscribe();
+}
+
+if (!configured) {
+  root.innerHTML = `<main class="auth card">${logoImg('logo-auth')}<h1>Configuração necessária</h1><p>Preencha <code>VITE_SUPABASE_URL</code> e <code>VITE_SUPABASE_ANON_KEY</code> no arquivo <code>.env</code> e publique novamente.</p></main>`;
+} else {
+  start();
+  db.auth.onAuthStateChange(event => {
+    if (event === 'PASSWORD_RECOVERY') recoveryPage();
+    if (event === 'SIGNED_OUT') { me = null; profile = null; loginPage(); }
+  });
+}

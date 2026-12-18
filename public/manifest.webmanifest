@@ -1,0 +1,1 @@
+{"name": "DR5 Manager", "short_name": "DR5", "start_url": "/", "display": "standalone", "background_color": "#111a29", "theme_color": "#111a29", "lang": "pt-BR", "description": "Gestão de projetos e agenda do DR5 Studio", "icons": [{"src": "/logo.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"}]}
