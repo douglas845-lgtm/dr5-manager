@@ -47,7 +47,7 @@ function loginPage() {
         m.includes('invalid login credentials') ? 'E-mail ou senha incorretos. Se a senha foi preenchida automaticamente, apague e digite de novo, ou use "Esqueci minha senha".'
         : m.includes('email not confirmed') ? 'Seu e-mail ainda não foi confirmado. Procure o e-mail de confirmação na sua caixa de entrada.'
         : m.includes('rate limit') || m.includes('too many') ? 'Muitas tentativas seguidas. Espere alguns minutos e tente de novo.'
-        : 'Não foi possível entrar agora. Confira sua internet e tente de novo.';
+        : `Não foi possível entrar agora. Confira sua internet e tente de novo. (${error.message || 'erro desconhecido'})`;
     }
     else await start();
   };
@@ -56,9 +56,17 @@ function loginPage() {
     const msg = document.querySelector('#msg');
     if (!email) { msg.textContent = 'Digite seu e-mail acima e toque em "Esqueci minha senha" de novo.'; return; }
     const { error } = await db.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin });
-    msg.textContent = error
-      ? 'Não foi possível enviar o e-mail de recuperação. Confira o e-mail e tente de novo.'
-      : 'Se esse e-mail tiver conta no DR5 Manager, você vai receber um link para criar uma nova senha.';
+    if (!error) {
+      msg.textContent = 'Se esse e-mail tiver conta no DR5 Manager, você vai receber um link para criar uma nova senha.';
+    } else {
+      const m = (error.message || '').toLowerCase();
+      msg.textContent =
+        m.includes('rate limit') || m.includes('too many') || m.includes('only request this after')
+          ? 'Muitos pedidos de recuperação seguidos. Espere alguns minutos e tente de novo uma vez só.'
+          : m.includes('redirect')
+            ? 'O endereço de retorno da recuperação ainda não foi liberado no Supabase. Avise o administrador.'
+            : `Não foi possível enviar o e-mail de recuperação. (${error.message || 'erro desconhecido'})`;
+    }
   };
 }
 
