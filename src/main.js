@@ -184,11 +184,7 @@ function projectDetail() {
       || 'Nenhuma tarefa neste projeto.'}</div>
     <div class="card"><h2>Sessões e reservas</h2>
       <div class="toolbar"><button data-form="booking" data-project="${esc(p.id)}">+ Nova reserva neste projeto</button></div>
-      ${bookings.map(b =>
-      `<div class="item"><div><b>${esc(data.rooms.find(r => r.id === b.room_id)?.name || 'Sala')} · ${esc(b.service)}</b>
-      <span>${short(b.starts_at)} até ${short(b.ends_at)} · ${esc(name(b.professional_id))}</span></div>
-      ${canEdit(b) ? `<span class="actions"><button class="secondary" data-edit-booking="${esc(b.id)}">Editar</button><button class="danger" data-cancel="${esc(b.id)}">Cancelar</button></span>` : ''}</div>`).join('')
-      || 'Nenhuma reserva neste projeto.'}</div>
+      ${bookings.map(bookingItem).join('') || 'Nenhuma reserva neste projeto.'}</div>
     ${financeSummary}`;
 }
 
@@ -199,13 +195,47 @@ function tasks() {
       <span class="actions">${admin() || t.assignee === me.id ? `<button class="secondary" data-update-task="${esc(t.id)}">Atualizar</button>` : ''}${admin() ? `<button class="danger" data-delete-task="${esc(t.id)}">Apagar</button>` : ''}</span></div>`).join('') || 'Nenhuma tarefa cadastrada.'}</div>`;
 }
 
+const gcalDate = d => new Date(d).toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z';
+const bookingTitle = b => `${data.rooms.find(r => r.id === b.room_id)?.name || 'Sala'} · ${b.service}`;
+const googleCalendarLink = b => {
+  const params = new URLSearchParams({
+    action: 'TEMPLATE',
+    text: `DR5 · ${bookingTitle(b)}`,
+    dates: `${gcalDate(b.starts_at)}/${gcalDate(b.ends_at)}`,
+    details: `Projeto: ${project(b.project_id)}\nProfissional: ${name(b.professional_id)}\nReserva do DR5 Manager`,
+    location: `DR5 Estúdio · ${data.rooms.find(r => r.id === b.room_id)?.name || ''}`,
+  });
+  return `https://calendar.google.com/calendar/render?${params}`;
+};
+const bookingItem = b =>
+  `<div class="item"><div><b>${esc(bookingTitle(b))}</b>
+  <span>${short(b.starts_at)} até ${short(b.ends_at)} · ${esc(name(b.professional_id))} · ${esc(project(b.project_id))}</span></div>
+  <span class="actions"><a class="buttonlike secondary" href="${esc(googleCalendarLink(b))}" target="_blank" rel="noopener">Google Agenda</a>
+  ${canEdit(b) ? `<button class="secondary" data-edit-booking="${esc(b.id)}">Editar</button><button class="danger" data-cancel="${esc(b.id)}">Cancelar</button>` : ''}</span></div>`;
+
+function downloadIcs() {
+  const escIcs = s => String(s ?? '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n');
+  const events = data.bookings
+    .filter(b => b.ends_at >= new Date().toISOString())
+    .map(b => ['BEGIN:VEVENT', `UID:${b.id}@dr5-manager`, `DTSTAMP:${gcalDate(new Date())}`,
+      `DTSTART:${gcalDate(b.starts_at)}`, `DTEND:${gcalDate(b.ends_at)}`,
+      `SUMMARY:${escIcs('DR5 · ' + bookingTitle(b))}`,
+      `DESCRIPTION:${escIcs(`Projeto: ${project(b.project_id)} · Profissional: ${name(b.professional_id)}`)}`,
+      `LOCATION:${escIcs('DR5 Estúdio · ' + (data.rooms.find(r => r.id === b.room_id)?.name || ''))}`,
+      'END:VEVENT'].join('\r\n'));
+  const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//DR5 Manager//Agenda//PT-BR', ...events, 'END:VCALENDAR'].join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([ics], { type: 'text/calendar' }));
+  a.download = 'dr5-agenda.ics';
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
 function bookings() {
-  return `<div class="toolbar"><button data-form="booking">+ Nova reserva</button></div>
-    <div class="card"><h2>Agenda compartilhada</h2><p>Os conflitos de sala ou profissional são bloqueados no banco de dados, inclusive quando duas pessoas tentam reservar simultaneamente.</p>
-    ${data.bookings.slice().sort((a, b) => a.starts_at.localeCompare(b.starts_at)).map(b =>
-      `<div class="item"><div><b>${esc(data.rooms.find(r => r.id === b.room_id)?.name || 'Sala')} · ${esc(b.service)}</b>
-      <span>${short(b.starts_at)} até ${short(b.ends_at)} · ${esc(name(b.professional_id))} · ${esc(project(b.project_id))}</span></div>
-      ${canEdit(b) ? `<span><button class="secondary" data-edit-booking="${esc(b.id)}">Editar</button> <button class="danger" data-cancel="${esc(b.id)}">Cancelar</button></span>` : ''}</div>`).join('') || 'Sem reservas.'}</div>`;
+  return `<div class="toolbar"><button data-form="booking">+ Nova reserva</button>
+    <button class="secondary" data-download-ics="1">Baixar agenda (.ics)</button></div>
+    <div class="card"><h2>Agenda compartilhada</h2><p>Toque em <b>Google Agenda</b> numa reserva para adicioná-la à sua agenda do Google, ou baixe o arquivo .ics com todas as reservas futuras e importe no Google Agenda.</p>
+    ${data.bookings.slice().sort((a, b) => a.starts_at.localeCompare(b.starts_at)).map(bookingItem).join('') || 'Sem reservas.'}</div>`;
 }
 
 function rooms() {
@@ -343,6 +373,7 @@ function render() {
   document.querySelectorAll('[data-update-task]').forEach(e => e.onclick = () => updateTask(e.dataset.updateTask));
   document.querySelectorAll('[data-edit-booking]').forEach(e => e.onclick = () => editBooking(e.dataset.editBooking));
   document.querySelectorAll('[data-cancel]').forEach(e => e.onclick = () => cancelBooking(e.dataset.cancel));
+  document.querySelectorAll('[data-download-ics]').forEach(e => e.onclick = () => downloadIcs());
   if (tab === 'finance') {
     const sel = document.querySelector('#financeProject');
     sel.onchange = () => { financePid = sel.value; showFinance(sel.value); };

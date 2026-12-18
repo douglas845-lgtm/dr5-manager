@@ -9,3 +9,6 @@ button.stat-card:active{transform:scale(.98)}
 
 button.linklike{background:none;color:#e8edf7;padding:0;text-align:left;font:inherit}
 button.linklike b{color:#e6b45c}
+
+a.buttonlike{display:inline-block;background:#e8b85c;color:#15202c;padding:10px 15px;border-radius:8px;font-weight:700;text-decoration:none}
+a.buttonlike.secondary{background:#30415b;color:#e4ebf7}
