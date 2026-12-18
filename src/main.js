@@ -13,7 +13,7 @@ let selectedProjectId = '';
 let financePid = '';
 let backTab = 'projects';
 let searchClients = '', searchProjects = '', searchTasks = '', taskAssigneeFilter = '';
-let agendaView = 'list', weekOffset = 0;
+let agendaView = 'list', weekOffset = 0, financePeriod = 'all';
 const STAGES = ['Produção', 'Captação', 'Edição', 'Afinação', 'Mixagem', 'Masterização', 'Entregue'];
 const stageOf = p => STAGES.includes(p?.stage) ? p.stage : 'Produção';
 const norm = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -370,10 +370,63 @@ function rooms() {
   }).join('')}</div>`;
 }
 
+function financeReport() {
+  const monthOf = x => x?.created_at ? String(x.created_at).slice(0, 7) : '';
+  const months = [...new Set([...data.project_receipts, ...data.finance_entries].map(monthOf).filter(Boolean))]
+    .sort().reverse();
+  const monthLabel = m => {
+    const [y, mo] = m.split('-');
+    return new Date(Number(y), Number(mo) - 1, 1)
+      .toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
+  };
+  const inPeriod = x => financePeriod === 'all' || monthOf(x) === financePeriod;
+  const receipts = data.project_receipts.filter(inPeriod);
+  const entries = data.finance_entries.filter(inPeriod);
+  const received = receipts.filter(r => r.received).reduce((s, r) => s + Number(r.amount), 0);
+  const pendingReceipts = receipts.filter(r => !r.received).reduce((s, r) => s + Number(r.amount), 0);
+  const costs = entries.reduce((s, r) => s + Number(r.amount), 0);
+  const costsPaid = entries.filter(e => e.paid).reduce((s, r) => s + Number(r.amount), 0);
+  const contract = data.project_finance.reduce((s, f) => s + Number(f.contract_amount || 0), 0);
+  const allReceived = data.project_receipts.filter(r => r.received).reduce((s, r) => s + Number(r.amount), 0);
+
+  const byPerson = {};
+  for (const e of entries) {
+    const who = (e.person || e.label || 'Sem nome').trim() || 'Sem nome';
+    byPerson[who] = byPerson[who] || { total: 0, paid: 0 };
+    byPerson[who].total += Number(e.amount);
+    if (e.paid) byPerson[who].paid += Number(e.amount);
+  }
+  const people = Object.entries(byPerson).sort((a, b) => b[1].total - a[1].total);
+
+  return `<div class="card"><h2>Relatório financeiro</h2>
+    <div class="toolbar"><label>Período
+      <select data-finance-period="1">
+        <option value="all"${financePeriod === 'all' ? ' selected' : ''}>Geral (tudo)</option>
+        ${months.map(m => `<option value="${m}"${financePeriod === m ? ' selected' : ''}>${esc(monthLabel(m))}</option>`).join('')}
+      </select></label></div>
+    <div class="stats">
+      <div class="card"><b>${cash(received)}</b><span>Recebido dos clientes</span></div>
+      <div class="card"><b>${cash(costsPaid)}</b><span>Cachês e custos pagos</span></div>
+      <div class="card"><b>${cash(received - costsPaid)}</b><span>Ficou com o estúdio (caixa)</span></div>
+      <div class="card"><b>${cash(costs - costsPaid)}</b><span>A pagar</span></div>
+      ${pendingReceipts ? `<div class="card"><b>${cash(pendingReceipts)}</b><span>Recebimentos pendentes</span></div>` : ''}
+      ${financePeriod === 'all' ? `<div class="card"><b>${cash(contract)}</b><span>Total contratado</span></div>
+      <div class="card"><b>${cash(contract - allReceived)}</b><span>Restante a receber</span></div>
+      <div class="card"><b>${cash(contract - costs)}</b><span>Margem estimada</span></div>` : ''}
+    </div>
+    <h3>Quanto cada um recebeu</h3>
+    ${people.map(([who, v]) => `<div class="item"><div><b>${esc(who)}</b>
+      <span>total ${cash(v.total)} · pago ${cash(v.paid)} · a pagar ${cash(v.total - v.paid)}</span></div></div>`).join('')
+      || '<p>Nenhum cachê ou custo neste período.</p>'}
+    <p><small>Nos lançamentos de custo, escolha em “Pago a” quem recebeu. Lançamentos antigos entram pelo nome da descrição.</small></p>
+  </div>`;
+}
+
 function finance() {
   if (!admin()) return '';
   const projectOptions = data.projects.map(p => `<option value="${esc(p.id)}"${String(p.id) === String(financePid) ? ' selected' : ''}>${esc(p.name)}</option>`).join('');
-  return `<div class="toolbar"><label>Projeto <select id="financeProject"><option value="">Selecione</option>${projectOptions}</select></label>
+  return `${financeReport()}
+    <div class="toolbar"><label>Projeto <select id="financeProject"><option value="">Selecione</option>${projectOptions}</select></label>
     <button id="template">Aplicar modelo CD 15 faixas (R$ 3.000)</button></div>
     <div id="financeResult" class="card"><p>Selecione um projeto para ver o financeiro.</p></div>`;
 }
@@ -408,7 +461,7 @@ function financeDetail(pid) {
       || (receiptsReady ? '<p>Nenhum recebimento lançado. Lance a entrada do cliente aqui.</p>' : '')}
     <h3>Cachês e custos</h3>
     <div class="toolbar"><button data-new-entry="1">+ Novo lançamento</button></div>
-    ${entries.map(e => `<div class="item"><div><b>${esc(e.label)}</b><span>${esc(e.kind)} · ${cash(e.amount)}</span></div>
+    ${entries.map(e => `<div class="item"><div><b>${esc(e.label)}</b><span>${e.person ? 'para ' + esc(e.person) + ' · ' : ''}${esc(e.kind)} · ${cash(e.amount)}</span></div>
       <span class="actions"><button class="secondary" data-payment="${esc(e.id)}">${e.paid ? 'Pago ✓' : 'Marcar pago'}</button>
       <button class="secondary" data-edit-entry="${esc(e.id)}">Editar</button>
       <button class="danger" data-delete-entry="${esc(e.id)}">Excluir</button></span></div>`).join('')
@@ -434,19 +487,25 @@ function showFinance(pid) {
 }
 
 function entryForm(pid, entry = null) {
-  const fields = field('Descrição', 'label', 'text', `value="${esc(entry?.label || '')}"`)
+  const fields = field('Descrição', 'label', 'text', `value="${esc(entry?.label || '')}" placeholder="Ex.: cachê do tecladista"`)
+    + `<label>Pago a (quem recebeu)<input name="person" type="text" list="peopleSuggestions" value="${esc(entry?.person || '')}" placeholder="Ex.: Carlos"></label>
+       <datalist id="peopleSuggestions">${data.profiles.map(pr => `<option value="${esc(pr.display_name)}"></option>`).join('')}</datalist>`
     + field('Tipo', 'kind', 'text', `value="${esc(entry?.kind || '')}" placeholder="Ex.: cachê, custo operacional"`)
     + field('Valor (R$)', 'amount', 'number', `min="0" step="0.01" value="${esc(entry?.amount ?? '')}"`)
     + `<label><input name="paid" type="checkbox" style="display:inline;width:auto"${entry?.paid ? ' checked' : ''}> Já pago</label>`;
   modal(entry ? 'Editar lançamento' : 'Novo lançamento', fields, async f => {
     const row = {
-      label: f.get('label'), kind: f.get('kind'),
+      label: f.get('label'), kind: f.get('kind'), person: f.get('person') || '',
       amount: Number(f.get('amount')), paid: !!f.get('paid'),
     };
     if (!Number.isFinite(row.amount) || row.amount < 0) return new Error('Informe um valor válido.');
-    return entry
-      ? (await db.from('finance_entries').update(row).eq('id', entry.id)).error
-      : (await db.from('finance_entries').insert({ ...row, project_id: pid })).error;
+    const run = r => entry
+      ? db.from('finance_entries').update(r).eq('id', entry.id)
+      : db.from('finance_entries').insert({ ...r, project_id: pid });
+    const first = await run(row);
+    if (!first.error) return null;
+    const { person, ...withoutPerson } = row;
+    return (await run(withoutPerson)).error;
   }, async () => { await load(); showFinance(pid); });
 }
 
@@ -495,6 +554,7 @@ function render() {
   document.querySelectorAll('[data-edit-booking]').forEach(e => e.onclick = () => editBooking(e.dataset.editBooking));
   document.querySelectorAll('[data-cancel]').forEach(e => e.onclick = () => cancelBooking(e.dataset.cancel));
   document.querySelectorAll('[data-download-ics]').forEach(e => e.onclick = () => downloadIcs());
+  document.querySelectorAll('[data-finance-period]').forEach(e => e.onchange = () => { financePeriod = e.value; render(); });
   document.querySelectorAll('[data-search]').forEach(e => e.oninput = () => {
     const key = e.dataset.search, value = e.value, pos = e.selectionStart;
     if (key === 'clients') searchClients = value;
