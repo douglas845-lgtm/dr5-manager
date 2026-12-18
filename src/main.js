@@ -365,7 +365,10 @@ async function deleteClient(id) {
     return alert(`Não dá pra apagar ${c.name} porque esse cliente tem ${linked.length} projeto(s) ligado(s). Apague ou transfira os projetos primeiro.`);
   }
   if (!confirm(`Apagar o cliente ${c.name}? Essa ação não tem volta.`)) return;
-  const { error } = await db.from('clients').delete().eq('id', c.id);
+  const { data: deleted, error } = await db.from('clients').delete().eq('id', c.id).select();
+  if (!error && !deleted?.length) {
+    return alert('O banco não apagou esse cliente. Provavelmente falta a permissão de apagar na tabela de clientes do Supabase.');
+  }
   if (error) {
     return alert(error.code === '23503'
       ? `Não dá pra apagar ${c.name} porque ainda existe projeto ou registro ligado a esse cliente.`
