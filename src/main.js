@@ -73,7 +73,7 @@ async function load() {
   const names = ['profiles', 'rooms', 'clients', 'projects', 'tasks', 'bookings'];
   if (admin()) names.push('project_finance', 'finance_entries');
   else { data.project_finance = []; data.finance_entries = []; }
-  const res = await Promise.all(names.map(n => db.from(n).select('*')));
+  const res = await withTimeout(Promise.all(names.map(n => db.from(n).select('*'))));
   const err = res.find(r => r.error);
   if (err) { valid(err.error); return false; }
   names.forEach((n, i) => data[n] = res[i].data || []);
@@ -407,28 +407,43 @@ let busy = false;
 async function refresh() {
   if (busy) return;
   busy = true;
-  try { if (await load()) render(); } finally { busy = false; }
+  try { if (await load()) render(); } catch (e) { if (!profile) loadErrorPage(); } finally { busy = false; }
 }
 
 let channel = null;
+const withTimeout = (promise, ms = 12000) => Promise.race([
+  promise,
+  new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), ms))
+]);
+function loadErrorPage() {
+  root.innerHTML = `<main class="auth card">${logoImg('logo-auth')}<h1>DR5 Manager</h1>
+    <p>Não foi possível carregar agora. Confira sua internet e tente de novo.</p>
+    <button id="retryLoad">Tentar de novo</button></main>`;
+  document.querySelector('#retryLoad').onclick = () => { root.innerHTML = '<main class="auth card"><p>Carregando...</p></main>'; start(); };
+}
 async function start() {
-  if (window.location.hash.includes('type=recovery')) { recoveryPage(); return; }
-  const { data: { user } } = await db.auth.getUser();
-  if (!user) { loginPage(); return; }
-  me = user;
-  const r = await db.from('profiles').select('*').eq('id', me.id).single();
-  if (r.error || !r.data) {
-    root.innerHTML = '<main class="card">Não foi possível carregar o perfil. Consulte o administrador.</main>';
-    return;
+  try {
+    if (window.location.hash.includes('type=recovery')) { recoveryPage(); return; }
+    const { data: { session } } = await withTimeout(db.auth.getSession());
+    const user = session?.user;
+    if (!user) { loginPage(); return; }
+    me = user;
+    const r = await withTimeout(db.from('profiles').select('*').eq('id', me.id).single());
+    if (r.error || !r.data) {
+      root.innerHTML = '<main class="card">Não foi possível carregar o perfil. Consulte o administrador.</main>';
+      return;
+    }
+    profile = r.data;
+    await refresh();
+    if (channel) await db.removeChannel(channel);
+    channel = db.channel('dr5-updates');
+    for (const table of ['clients', 'projects', 'tasks', 'bookings', 'project_finance', 'finance_entries']) {
+      channel.on('postgres_changes', { event: '*', schema: 'public', table }, () => refresh());
+    }
+    channel.subscribe();
+  } catch (e) {
+    loadErrorPage();
   }
-  profile = r.data;
-  await refresh();
-  if (channel) await db.removeChannel(channel);
-  channel = db.channel('dr5-updates');
-  for (const table of ['clients', 'projects', 'tasks', 'bookings', 'project_finance', 'finance_entries']) {
-    channel.on('postgres_changes', { event: '*', schema: 'public', table }, () => refresh());
-  }
-  channel.subscribe();
 }
 
 if (!configured) {
