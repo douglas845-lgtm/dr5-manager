@@ -16,6 +16,10 @@ let searchClients = '', searchProjects = '', searchTasks = '', taskAssigneeFilte
 let agendaView = 'list', weekOffset = 0, financePeriod = 'all';
 const STAGES = ['Produção', 'Captação', 'Edição', 'Afinação', 'Mixagem', 'Masterização', 'Entregue'];
 const stageOf = p => STAGES.includes(p?.stage) ? p.stage : 'Produção';
+const reservedHours = pid => data.bookings
+  .filter(b => String(b.project_id) === String(pid))
+  .reduce((s, b) => s + Math.max(0, (new Date(b.ends_at) - new Date(b.starts_at)) / 3600000), 0);
+const fmtHours = h => `${Number(h).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}h`;
 const norm = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const matches = (q, ...parts) => !q || parts.some(x => norm(x).includes(norm(q)));
 const phoneDigits = contact => {
@@ -192,7 +196,7 @@ function clients() {
 }
 
 const projectItem = p =>
-  `<div class="item ${dueInfo(p.deadline, p.status === 'Concluído' || p.status === 'Arquivado').cls}"><div><button type="button" class="linklike" data-open-project="${esc(p.id)}"><b>${esc(p.name)}</b></button><span>${esc(data.clients.find(c => c.id === p.client_id)?.name || '')} · ${esc(p.kind)}${p.detail ? ' — ' + esc(p.detail) : ''} · ${esc(p.tracks)} faixa(s) · ${esc(p.status)} · <b class="stage">${esc(stageOf(p))}</b>${p.deadline ? ' · Prazo: ' + esc(String(p.deadline).slice(0, 10)) : ''}${dueInfo(p.deadline, p.status === 'Concluído' || p.status === 'Arquivado').label}</span></div>
+  `<div class="item ${dueInfo(p.deadline, p.status === 'Concluído' || p.status === 'Arquivado').cls}"><div><button type="button" class="linklike" data-open-project="${esc(p.id)}"><b>${esc(p.name)}</b></button><span>${esc(data.clients.find(c => c.id === p.client_id)?.name || '')} · ${esc(p.kind)}${p.detail ? ' — ' + esc(p.detail) : ''} · ${esc(p.tracks)} faixa(s) · ${esc(p.status)} · <b class="stage">${esc(stageOf(p))}</b>${p.deadline ? ' · Prazo: ' + esc(String(p.deadline).slice(0, 10)) : ''}${dueInfo(p.deadline, p.status === 'Concluído' || p.status === 'Arquivado').label}${reservedHours(p.id) || p.studio_hours ? ` · Estúdio: ${fmtHours(reservedHours(p.id))} reservadas${p.studio_hours ? ' de ' + fmtHours(p.studio_hours) + ' contratadas' : ''}` : ''}</span></div>
   <span class="actions"><button class="secondary" data-open-project="${esc(p.id)}">Abrir</button>${admin() ? `<button class="secondary" data-open-finance="${esc(p.id)}">Financeiro</button>` : ''}${canEdit(p) ? `<button class="secondary" data-edit-project="${esc(p.id)}">Editar</button>` : ''}${admin() ? `<button class="danger" data-delete-project="${esc(p.id)}">Apagar</button>` : ''}</span></div>`;
 
 function projects() {
@@ -258,6 +262,15 @@ function projectDetail() {
           ? `<button data-advance-stage="${esc(p.id)}">Avançar para ${esc(STAGES[STAGES.indexOf(stageOf(p)) + 1])} ›</button>` : '<b>Projeto entregue ✓</b>'}
       </div>
       <div class="stage-track">${STAGES.map(s => `<span class="${STAGES.indexOf(s) <= STAGES.indexOf(stageOf(p)) ? 'on' : ''}">${esc(s)}</span>`).join('')}</div>
+    </div>
+    <div class="card"><h2>Horas de estúdio</h2>
+      <div class="stats">
+        <div class="card"><b>${fmtHours(reservedHours(p.id))}</b><span>Horas reservadas</span></div>
+        ${p.studio_hours ? `<div class="card"><b>${fmtHours(p.studio_hours)}</b><span>Horas contratadas</span></div>
+        <div class="card"><b>${fmtHours(Math.max(0, Number(p.studio_hours) - reservedHours(p.id)))}</b><span>Horas restantes</span></div>` : ''}
+        <div class="card"><b>${bookings.length}</b><span>Sessões reservadas</span></div>
+      </div>
+      <div class="toolbar"><button data-form="booking" data-project="${esc(p.id)}">+ Reservar horas neste projeto</button></div>
     </div>
     <div class="card"><h2>Links do projeto</h2>
       ${String(p.links || '').split('\n').filter(Boolean).map(line => {
@@ -653,7 +666,7 @@ function modal(title, fields, submit, onSuccess = null) {
 const field = (label, name, type = 'text', extra = '') => `<label>${label}<input name="${name}" type="${type}" ${extra} required></label>`;
 const select = (label, name, options, required = true) => `<label>${label}<select name="${name}"${required ? ' required' : ''}>${options}</select></label>`;
 
-const PROJECT_KINDS = ['CD promocional', 'EP / álbum', 'Single', 'Serviço avulso', 'Mixagem', 'Masterização', 'Afinação de voz'];
+const PROJECT_KINDS = ['CD promocional', 'EP / álbum', 'Single', 'Serviço avulso', 'Mixagem', 'Masterização', 'Afinação de voz', 'Locação do estúdio'];
 const PROJECT_STATUSES = ['Em andamento', 'Pendente', 'Em revisão', 'Concluído', 'Arquivado'];
 const TASK_STATUSES = ['Pendente', 'Em andamento', 'Bloqueada', 'Em revisão', 'Concluída'];
 const SERVICES = ['Produção musical', 'Captação', 'Edição', 'Afinação vocal', 'Mixagem', 'Masterização'];
@@ -666,12 +679,15 @@ function bookingFields(b = {}) {
     + `<label>O que será feito<input name="service" type="text" list="serviceSuggestions" value="${esc(b.service || '')}" placeholder="Ex.: captação de voz, mixagem da faixa 3" required></label>
        <datalist id="serviceSuggestions">${SERVICES.map(s => `<option value="${esc(s)}"></option>`).join('')}</datalist>`
     + field('Início', 'starts_at', 'datetime-local', `value="${esc(localInput(b.starts_at))}"`)
-    + field('Fim', 'ends_at', 'datetime-local', `value="${esc(localInput(b.ends_at))}"`);
+    + '<label>Duração em horas (opcional — preencha para locação, ex.: 2)<input type="number" name="duration_hours" min="0.5" step="0.5" placeholder="Ex.: 2"></label>'
+    + `<label>Fim (se não usar duração)<input type="datetime-local" name="ends_at" value="${esc(localInput(b.ends_at))}"></label>`;
 }
 
 async function saveBooking(f, id = null) {
-  const start = new Date(f.get('starts_at')), end = new Date(f.get('ends_at'));
-  if (!(start < end)) return new Error('A data final deve ser posterior ao início.');
+  const start = new Date(f.get('starts_at'));
+  const duration = Number(f.get('duration_hours'));
+  const end = duration > 0 ? new Date(start.getTime() + duration * 3600000) : new Date(f.get('ends_at'));
+  if (!(start < end)) return new Error('Informe o fim ou a duração em horas (ex.: 2).');
   const row = {
     room_id: Number(f.get('room_id')), professional_id: f.get('professional_id'),
     project_id: f.get('project_id') || null, service: f.get('service'),
@@ -698,6 +714,7 @@ function form(what, presetProjectId = '') {
       + `<label>O que é o serviço (opcional)<input name="detail" type="text" list="detailSuggestions" placeholder="Ex.: mixagem, masterização, só edição de voz"></label>
          <datalist id="detailSuggestions"><option value="Mixagem"></option><option value="Masterização"></option><option value="Mixagem e masterização"></option><option value="Só edição de voz"></option><option value="Captação de voz"></option><option value="Produção completa"></option></datalist>`
       + field('Quantidade de faixas', 'tracks', 'number', 'min="1" max="200" value="15"')
+      + '<label>Horas de estúdio contratadas (opcional)<input type="number" name="studio_hours" min="0" step="0.5" placeholder="Ex.: 10"></label>'
       + field('Valor contratado (R$)', 'contract_amount', 'number', 'min="0" step="0.01" placeholder="Ex.: 3000"')
       + '<small>O valor ficará visível somente no Financeiro do administrador e poderá ser alterado depois.</small>'
       + '<label>Prazo (opcional)<input type="date" name="deadline"></label>',
@@ -708,12 +725,15 @@ function form(what, presetProjectId = '') {
           p_amount: Number(f.get('contract_amount')),
         });
         if (error) return error;
+        const extra = {};
         const detail = String(f.get('detail') || '').trim();
-        if (detail) {
+        if (detail) extra.detail = detail;
+        if (f.get('studio_hours')) extra.studio_hours = Number(f.get('studio_hours'));
+        if (Object.keys(extra).length) {
           const { data: created } = await db.from('projects').select('id')
             .eq('client_id', f.get('client_id')).eq('name', f.get('name'))
             .order('created_at', { ascending: false }).limit(1);
-          if (created?.[0]) await db.from('projects').update({ detail }).eq('id', created[0].id);
+          if (created?.[0]) await db.from('projects').update(extra).eq('id', created[0].id);
         }
         return null;
       });
@@ -815,6 +835,7 @@ function editProject(id) {
     + `<label>O que é o serviço (opcional)<input name="detail" type="text" list="detailSuggestions" value="${esc(p.detail || '')}" placeholder="Ex.: mixagem, masterização, só edição de voz"></label>
        <datalist id="detailSuggestions"><option value="Mixagem"></option><option value="Masterização"></option><option value="Mixagem e masterização"></option><option value="Só edição de voz"></option><option value="Captação de voz"></option><option value="Produção completa"></option></datalist>`
     + field('Quantidade de faixas', 'tracks', 'number', `min="1" max="200" value="${esc(p.tracks ?? '')}"`)
+    + `<label>Horas de estúdio contratadas (opcional)<input type="number" name="studio_hours" min="0" step="0.5" value="${esc(p.studio_hours ?? '')}" placeholder="Ex.: 10"></label>`
     + select('Status', 'status', optionsFrom(PROJECT_STATUSES, p.status || ''))
     + select('Etapa de produção', 'stage', optionsFrom(STAGES, stageOf(p)))
     + `<label>Prazo (opcional)<input type="date" name="deadline" value="${esc(String(p.deadline || '').slice(0, 10))}"></label>`,
@@ -823,10 +844,11 @@ function editProject(id) {
         client_id: f.get('client_id'), name: f.get('name'), kind: f.get('kind'),
         tracks: Number(f.get('tracks')), status: f.get('status'),
         deadline: f.get('deadline') || null, stage: f.get('stage'), detail: f.get('detail') || '',
+        studio_hours: f.get('studio_hours') ? Number(f.get('studio_hours')) : null,
       };
       const first = await db.from('projects').update(row).eq('id', p.id);
       if (!first.error) return null;
-      const { stage, detail, ...withoutStage } = row;
+      const { stage, detail, studio_hours, ...withoutStage } = row;
       return (await db.from('projects').update(withoutStage).eq('id', p.id)).error;
     });
 }
