@@ -10,6 +10,7 @@ let me = null, profile = null, tab = 'dashboard';
 let data = { profiles: [], rooms: [], clients: [], projects: [], tasks: [], bookings: [], project_finance: [], finance_entries: [], project_receipts: [] };
 let receiptsReady = false;
 let selectedProjectId = '';
+let selectedClientId = '';
 let financePid = '';
 let backTab = 'projects';
 let searchClients = '', searchProjects = '', searchTasks = '', taskAssigneeFilter = '';
@@ -189,10 +190,45 @@ function clients() {
     ${searchBox('clients', searchClients, 'Buscar cliente pelo nome ou contato...')}
     <div class="card"><h2>Clientes</h2>${list.map(c => {
       const wa = waLink(c.contact, `Olá, ${c.name}! Aqui é do DR5 Estúdio.`);
-      return `<div class="item"><div><b>${esc(c.name)}</b><span>${esc(c.contact)} · cadastrado por ${esc(name(c.created_by))}</span></div>
-      <span class="actions">${wa ? `<a class="buttonlike secondary" href="${esc(wa)}" target="_blank" rel="noopener">WhatsApp</a>` : ''}
+      const count = data.projects.filter(p => String(p.client_id) === String(c.id)).length;
+      return `<div class="item"><div><button type="button" class="linklike" data-open-client="${esc(c.id)}"><b>${esc(c.name)}</b></button>
+      <span>${esc(c.contact)} · ${count} projeto(s) · cadastrado por ${esc(name(c.created_by))}</span></div>
+      <span class="actions"><button class="secondary" data-open-client="${esc(c.id)}">Ver projetos</button>
+      ${wa ? `<a class="buttonlike secondary" href="${esc(wa)}" target="_blank" rel="noopener">WhatsApp</a>` : ''}
       ${canEdit(c) ? `<button class="secondary" data-edit-client="${esc(c.id)}">Editar</button><button class="danger" data-delete-client="${esc(c.id)}">Apagar</button>` : ''}</span></div>`;
     }).join('') || 'Nenhum cliente encontrado.'}</div>`;
+}
+
+function clientDetail() {
+  const c = data.clients.find(x => String(x.id) === String(selectedClientId));
+  if (!c) return '<div class="card"><h2>Cliente não encontrado</h2><button class="secondary" data-back-clients="1">‹ Voltar</button></div>';
+  const projects = data.projects.filter(p => String(p.client_id) === String(c.id));
+  const ongoing = projects.filter(p => p.status !== 'Concluído' && p.status !== 'Arquivado');
+  const done = projects.filter(p => p.status === 'Concluído');
+  const wa = waLink(c.contact, `Olá, ${c.name}! Aqui é do DR5 Estúdio.`);
+  let financeSummary = '';
+  if (admin()) {
+    const ids = projects.map(p => p.id);
+    const contract = data.project_finance.filter(f => ids.includes(f.project_id))
+      .reduce((s, f) => s + Number(f.contract_amount || 0), 0);
+    const received = data.project_receipts.filter(r => ids.includes(r.project_id) && r.received)
+      .reduce((s, r) => s + Number(r.amount), 0);
+    financeSummary = `<div class="stats">
+      <div class="card"><b>${cash(contract)}</b><span>Total contratado</span></div>
+      <div class="card"><b>${cash(received)}</b><span>Já recebido</span></div>
+      <div class="card"><b>${cash(contract - received)}</b><span>Restante a receber</span></div>
+    </div>`;
+  }
+  return `<div class="toolbar"><button class="secondary" data-back-clients="1">‹ Voltar aos clientes</button>
+      <button data-form="project" data-client="${esc(c.id)}">+ Novo projeto deste cliente</button>
+      ${canEdit(c) ? `<button class="secondary" data-edit-client="${esc(c.id)}">Editar cliente</button>` : ''}</div>
+    <div class="card"><h2>${esc(c.name)}</h2>
+      <p><b>Contato:</b> ${esc(c.contact || '—')}
+      ${wa ? ` <a class="buttonlike secondary" href="${esc(wa)}" target="_blank" rel="noopener">WhatsApp</a>` : ''}</p>
+      <p><b>Projetos:</b> ${projects.length} no total · ${ongoing.length} em andamento · ${done.length} concluído(s)</p>
+      ${financeSummary}</div>
+    <div class="card"><h2>Projetos de ${esc(c.name)}</h2>
+      ${projects.map(projectItem).join('') || 'Este cliente ainda não tem projetos.'}</div>`;
 }
 
 const projectItem = p =>
@@ -541,7 +577,7 @@ function render() {
   root.innerHTML = `${head('Gestão colaborativa do estúdio')}
     <nav>${sections.filter(x => x[0] !== 'finance' || admin()).map(([id, n]) =>
       `<button class="${id === tab ? 'active' : ''}" data-tab="${id}">${n}</button>`).join('')}</nav>
-    <main>${({ dashboard, clients, projects, ongoing, projectDetail, tasks, bookings, rooms, finance }[tab] || dashboard)()}</main>
+    <main>${({ dashboard, clients, clientDetail, projects, ongoing, projectDetail, tasks, bookings, rooms, finance }[tab] || dashboard)()}</main>
     <footer>DR5 Manager — aplicativo on-line • Os dados são compartilhados pelo Supabase.</footer><div id="modalRoot"></div>`;
   document.querySelector('#logout').onclick = () => db.auth.signOut().then(() => { me = null; profile = null; loginPage(); });
   document.querySelectorAll('[data-tab]').forEach(e => e.onclick = () => { tab = e.dataset.tab; render(); });
@@ -557,7 +593,13 @@ function render() {
     tab = 'finance';
     render();
   });
-  document.querySelectorAll('[data-form]').forEach(e => e.onclick = () => form(e.dataset.form, e.dataset.project || ''));
+  document.querySelectorAll('[data-form]').forEach(e => e.onclick = () => form(e.dataset.form, e.dataset.project || '', e.dataset.client || ''));
+  document.querySelectorAll('[data-open-client]').forEach(e => e.onclick = () => {
+    selectedClientId = e.dataset.openClient;
+    tab = 'clientDetail';
+    render();
+  });
+  document.querySelectorAll('[data-back-clients]').forEach(e => e.onclick = () => { tab = 'clients'; render(); });
   document.querySelectorAll('[data-edit-client]').forEach(e => e.onclick = () => editClient(e.dataset.editClient));
   document.querySelectorAll('[data-delete-client]').forEach(e => e.onclick = () => deleteClient(e.dataset.deleteClient));
   document.querySelectorAll('[data-edit-project]').forEach(e => e.onclick = () => editProject(e.dataset.editProject));
@@ -700,7 +742,7 @@ async function saveBooking(f, id = null) {
   return error;
 }
 
-function form(what, presetProjectId = '') {
+function form(what, presetProjectId = '', presetClientId = '') {
   if (what === 'client') return modal('Novo cliente',
     field('Artista / cliente', 'name') + '<label>Contato<input name="contact" type="text"></label>',
     async f => (await db.from('clients').insert({ name: f.get('name'), contact: f.get('contact') || '', created_by: me.id })).error);
@@ -708,7 +750,7 @@ function form(what, presetProjectId = '') {
   if (what === 'project') {
     if (!data.clients.length) return alert('Cadastre primeiro um cliente.');
     return modal('Novo projeto',
-      select('Cliente', 'client_id', opt(data.clients))
+      select('Cliente', 'client_id', opt(data.clients, 'id', 'name', presetClientId))
       + field('Nome do projeto', 'name')
       + select('Modalidade', 'kind', optionsFrom(PROJECT_KINDS))
       + `<label>O que é o serviço (opcional)<input name="detail" type="text" list="detailSuggestions" placeholder="Ex.: mixagem, masterização, só edição de voz"></label>
