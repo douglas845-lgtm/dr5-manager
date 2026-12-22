@@ -354,11 +354,12 @@ const googleCalendarLink = b => {
 };
 const bookingItem = b =>
   `<div class="item"><div><b>${esc(bookingTitle(b))}</b>
-  <span>${short(b.starts_at)} até ${short(b.ends_at)} · ${esc(name(b.professional_id))} · ${esc(project(b.project_id))}</span></div>
+  <span>${short(b.starts_at)} até ${short(b.ends_at)} · ${esc(name(b.professional_id))} · ${esc(project(b.project_id))}${b.client_id ? ' · Cliente: ' + esc(data.clients.find(c => String(c.id) === String(b.client_id))?.name || '') : ''}${Number(b.amount) > 0 ? ` · ${cash(b.amount)} · ${b.paid ? 'pago ✓' : 'a receber'}` : ''}</span></div>
   <span class="actions"><a class="buttonlike secondary" href="${esc(googleCalendarLink(b))}" target="_blank" rel="noopener">Google Agenda</a>
-  ${(() => { const c = data.clients.find(x => x.id === data.projects.find(p => p.id === b.project_id)?.client_id);
+  ${(() => { const c = data.clients.find(x => String(x.id) === String(b.client_id)) || data.clients.find(x => x.id === data.projects.find(p => p.id === b.project_id)?.client_id);
     const wa = waLink(c?.contact, `Olá, ${c?.name || ''}! Aqui é do DR5 Estúdio, confirmando nossa sessão ${short(b.starts_at)}: ${b.service}. Te esperamos!`);
     return wa ? `<a class="buttonlike secondary" href="${esc(wa)}" target="_blank" rel="noopener">Lembrar no WhatsApp</a>` : ''; })()}
+  ${admin() && Number(b.amount) > 0 ? `<button class="secondary" data-toggle-booking-paid="${esc(b.id)}">${b.paid ? 'Pago ✓' : 'Marcar pago'}</button>` : ''}
   ${canEdit(b) ? `<button class="secondary" data-edit-booking="${esc(b.id)}">Editar</button><button class="danger" data-cancel="${esc(b.id)}">Cancelar</button>` : ''}</span></div>`;
 
 function downloadIcs() {
@@ -408,6 +409,23 @@ function bookings() {
     ${data.bookings.slice().sort((a, b) => a.starts_at.localeCompare(b.starts_at)).map(bookingItem).join('') || 'Sem reservas.'}</div>`;
 }
 
+function rentals() {
+  const list = data.bookings.slice().sort((a, b) => b.starts_at.localeCompare(a.starts_at));
+  const withValue = list.filter(b => Number(b.amount) > 0);
+  const received = withValue.filter(b => b.paid).reduce((s, b) => s + Number(b.amount), 0);
+  const pending = withValue.filter(b => !b.paid).reduce((s, b) => s + Number(b.amount), 0);
+  const hours = list.reduce((s, b) => s + Math.max(0, (new Date(b.ends_at) - new Date(b.starts_at)) / 3600000), 0);
+  return `<div class="toolbar"><button data-form="booking" data-service="Ensaio / locação">+ Novo ensaio / locação</button></div>
+    <div class="stats">
+      <div class="card"><b>${fmtHours(hours)}</b><span>Horas reservadas no total</span></div>
+      ${admin() ? `<div class="card"><b>${cash(received)}</b><span>Recebido de ensaios/locações</span></div>
+      <div class="card"><b>${cash(pending)}</b><span>A receber</span></div>` : ''}
+    </div>
+    <div class="card"><h2>Ensaios e locações</h2>
+    <p>Cliente que só quer horas de estúdio não precisa virar projeto: cadastre aqui com cliente, duração e valor. O valor entra no relatório do Financeiro.</p>
+    ${list.map(bookingItem).join('') || 'Nenhum ensaio ou locação cadastrado.'}</div>`;
+}
+
 function rooms() {
   return `<div class="cards">${data.rooms.map(r => {
     const sala03 = /\b0?3\b/.test(String(r.name || ''));
@@ -421,7 +439,9 @@ function rooms() {
 
 function financeReport() {
   const monthOf = x => x?.created_at ? String(x.created_at).slice(0, 7) : '';
-  const months = [...new Set([...data.project_receipts, ...data.finance_entries].map(monthOf).filter(Boolean))]
+  const months = [...new Set([...data.project_receipts, ...data.finance_entries].map(monthOf)
+    .concat(data.bookings.filter(b => Number(b.amount) > 0).map(b => String(b.starts_at).slice(0, 7)))
+    .filter(Boolean))]
     .sort().reverse();
   const monthLabel = m => {
     const [y, mo] = m.split('-');
@@ -431,8 +451,12 @@ function financeReport() {
   const inPeriod = x => financePeriod === 'all' || monthOf(x) === financePeriod;
   const receipts = data.project_receipts.filter(inPeriod);
   const entries = data.finance_entries.filter(inPeriod);
-  const received = receipts.filter(r => r.received).reduce((s, r) => s + Number(r.amount), 0);
-  const pendingReceipts = receipts.filter(r => !r.received).reduce((s, r) => s + Number(r.amount), 0);
+  const rentalsInPeriod = data.bookings.filter(b => Number(b.amount) > 0
+    && (financePeriod === 'all' || String(b.starts_at).slice(0, 7) === financePeriod));
+  const rentalsReceived = rentalsInPeriod.filter(b => b.paid).reduce((s, b) => s + Number(b.amount), 0);
+  const rentalsPending = rentalsInPeriod.filter(b => !b.paid).reduce((s, b) => s + Number(b.amount), 0);
+  const received = receipts.filter(r => r.received).reduce((s, r) => s + Number(r.amount), 0) + rentalsReceived;
+  const pendingReceipts = receipts.filter(r => !r.received).reduce((s, r) => s + Number(r.amount), 0) + rentalsPending;
   const costs = entries.reduce((s, r) => s + Number(r.amount), 0);
   const costsPaid = entries.filter(e => e.paid).reduce((s, r) => s + Number(r.amount), 0);
   const contract = data.project_finance.reduce((s, f) => s + Number(f.contract_amount || 0), 0);
@@ -455,6 +479,7 @@ function financeReport() {
       </select></label></div>
     <div class="stats">
       <div class="card"><b>${cash(received)}</b><span>Recebido dos clientes</span></div>
+      ${rentalsReceived || rentalsPending ? `<div class="card"><b>${cash(rentalsReceived)}</b><span>De ensaios/locações (recebido)</span></div>` : ''}
       <div class="card"><b>${cash(costsPaid)}</b><span>Cachês e custos pagos</span></div>
       <div class="card"><b>${cash(received - costsPaid)}</b><span>Ficou com o estúdio (caixa)</span></div>
       <div class="card"><b>${cash(costs - costsPaid)}</b><span>A pagar</span></div>
@@ -558,7 +583,7 @@ function entryForm(pid, entry = null) {
   }, async () => { await load(); showFinance(pid); });
 }
 
-const sections = [['dashboard', 'Painel'], ['clients', 'Clientes'], ['projects', 'Projetos'], ['ongoing', 'Em andamento'], ['tasks', 'Tarefas'], ['bookings', 'Agenda'], ['rooms', 'Salas'], ['finance', 'Financeiro']];
+const sections = [['dashboard', 'Painel'], ['clients', 'Clientes'], ['projects', 'Projetos'], ['ongoing', 'Em andamento'], ['tasks', 'Tarefas'], ['bookings', 'Agenda'], ['rentals', 'Ensaios'], ['rooms', 'Salas'], ['finance', 'Financeiro']];
 
 function receiptForm(pid, receipt = null) {
   const fields = field('Descrição', 'label', 'text', `value="${esc(receipt?.label || '')}" placeholder="Ex.: Entrada 50%, parcela final"`)
@@ -577,7 +602,7 @@ function render() {
   root.innerHTML = `${head('Gestão colaborativa do estúdio')}
     <nav>${sections.filter(x => x[0] !== 'finance' || admin()).map(([id, n]) =>
       `<button class="${id === tab ? 'active' : ''}" data-tab="${id}">${n}</button>`).join('')}</nav>
-    <main>${({ dashboard, clients, clientDetail, projects, ongoing, projectDetail, tasks, bookings, rooms, finance }[tab] || dashboard)()}</main>
+    <main>${({ dashboard, clients, clientDetail, projects, ongoing, projectDetail, tasks, bookings, rentals, rooms, finance }[tab] || dashboard)()}</main>
     <footer>DR5 Manager — aplicativo on-line • Os dados são compartilhados pelo Supabase.</footer><div id="modalRoot"></div>`;
   document.querySelector('#logout').onclick = () => db.auth.signOut().then(() => { me = null; profile = null; loginPage(); });
   document.querySelectorAll('[data-tab]').forEach(e => e.onclick = () => { tab = e.dataset.tab; render(); });
@@ -593,7 +618,7 @@ function render() {
     tab = 'finance';
     render();
   });
-  document.querySelectorAll('[data-form]').forEach(e => e.onclick = () => form(e.dataset.form, e.dataset.project || '', e.dataset.client || ''));
+  document.querySelectorAll('[data-form]').forEach(e => e.onclick = () => form(e.dataset.form, e.dataset.project || '', e.dataset.client || '', e.dataset.service || ''));
   document.querySelectorAll('[data-open-client]').forEach(e => e.onclick = () => {
     selectedClientId = e.dataset.openClient;
     tab = 'clientDetail';
@@ -609,6 +634,13 @@ function render() {
   document.querySelectorAll('[data-edit-booking]').forEach(e => e.onclick = () => editBooking(e.dataset.editBooking));
   document.querySelectorAll('[data-cancel]').forEach(e => e.onclick = () => cancelBooking(e.dataset.cancel));
   document.querySelectorAll('[data-download-ics]').forEach(e => e.onclick = () => downloadIcs());
+  document.querySelectorAll('[data-toggle-booking-paid]').forEach(e => e.onclick = async () => {
+    const b = data.bookings.find(x => String(x.id) === e.dataset.toggleBookingPaid);
+    if (!b) return;
+    const { error } = await db.from('bookings').update({ paid: !b.paid }).eq('id', b.id);
+    if (error) return alert('Não foi possível atualizar. Rode o comando das colunas client_id/amount/paid no SQL Editor do Supabase. (' + (error.message || 'erro') + ')');
+    await refresh();
+  });
   document.querySelectorAll('[data-finance-period]').forEach(e => e.onchange = () => { financePeriod = e.value; render(); });
   document.querySelectorAll('[data-search]').forEach(e => e.oninput = () => {
     const key = e.dataset.search, value = e.value, pos = e.selectionStart;
@@ -718,11 +750,15 @@ function bookingFields(b = {}) {
     + select('Profissional', 'professional_id', opt(data.profiles, 'id', 'display_name', b.professional_id))
     + select('Projeto (opcional)', 'project_id',
         `<option value=""${!b.project_id ? ' selected' : ''}>Sem projeto</option>` + opt(data.projects, 'id', 'name', b.project_id), false)
+    + select('Cliente (opcional, para ensaio/locação)', 'client_id',
+        `<option value=""${!b.client_id ? ' selected' : ''}>Sem cliente</option>` + opt(data.clients, 'id', 'name', b.client_id), false)
     + `<label>O que será feito<input name="service" type="text" list="serviceSuggestions" value="${esc(b.service || '')}" placeholder="Ex.: captação de voz, mixagem da faixa 3" required></label>
        <datalist id="serviceSuggestions">${SERVICES.map(s => `<option value="${esc(s)}"></option>`).join('')}</datalist>`
     + field('Início', 'starts_at', 'datetime-local', `value="${esc(localInput(b.starts_at))}"`)
     + '<label>Duração em horas (opcional — preencha para locação, ex.: 2)<input type="number" name="duration_hours" min="0.5" step="0.5" placeholder="Ex.: 2"></label>'
-    + `<label>Fim (se não usar duração)<input type="datetime-local" name="ends_at" value="${esc(localInput(b.ends_at))}"></label>`;
+    + `<label>Fim (se não usar duração)<input type="datetime-local" name="ends_at" value="${esc(localInput(b.ends_at))}"></label>`
+    + `<label>Valor (R$, opcional — para ensaio/locação)<input type="number" name="amount" min="0" step="0.01" value="${esc(b.amount ?? '')}" placeholder="Ex.: 400"></label>`
+    + `<label><input name="paid" type="checkbox" style="display:inline;width:auto"${b.paid ? ' checked' : ''}> Já pago</label>`;
 }
 
 async function saveBooking(f, id = null) {
@@ -734,15 +770,25 @@ async function saveBooking(f, id = null) {
     room_id: Number(f.get('room_id')), professional_id: f.get('professional_id'),
     project_id: f.get('project_id') || null, service: f.get('service'),
     starts_at: start.toISOString(), ends_at: end.toISOString(),
+    client_id: f.get('client_id') || null,
+    amount: Number(f.get('amount')) || 0, paid: !!f.get('paid'),
   };
-  const { error } = id
-    ? await db.from('bookings').update(row).eq('id', id)
-    : await db.from('bookings').insert({ ...row, created_by: me.id });
+  const run = r => id
+    ? db.from('bookings').update(r).eq('id', id)
+    : db.from('bookings').insert({ ...r, created_by: me.id });
+  let { error } = await run(row);
+  if (error && error.code !== '23P01') {
+    const { client_id, amount, paid, ...basic } = row;
+    ({ error } = await run(basic));
+    if (!error && (row.client_id || row.amount > 0)) {
+      alert('Reserva salva, mas cliente/valor não foram guardados. Rode o comando das colunas client_id/amount/paid no SQL Editor do Supabase.');
+    }
+  }
   if (error?.code === '23P01') return new Error('Horário ocupado: conflito de sala ou profissional.');
   return error;
 }
 
-function form(what, presetProjectId = '', presetClientId = '') {
+function form(what, presetProjectId = '', presetClientId = '', presetService = '') {
   if (what === 'client') return modal('Novo cliente',
     field('Artista / cliente', 'name') + '<label>Contato<input name="contact" type="text"></label>',
     async f => (await db.from('clients').insert({ name: f.get('name'), contact: f.get('contact') || '', created_by: me.id })).error);
@@ -799,7 +845,7 @@ function form(what, presetProjectId = '', presetClientId = '') {
       })).error);
   }
 
-  if (what === 'booking') return modal('Agendar sala', bookingFields({ project_id: presetProjectId }), f => saveBooking(f));
+  if (what === 'booking') return modal('Agendar sala', bookingFields({ project_id: presetProjectId, service: presetService }), f => saveBooking(f));
 }
 
 function editClient(id) {
