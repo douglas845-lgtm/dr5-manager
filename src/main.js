@@ -14,8 +14,10 @@ let selectedClientId = '';
 let financePid = '';
 let backTab = 'projects';
 let searchClients = '', searchProjects = '', searchTasks = '', taskAssigneeFilter = '';
-let agendaView = 'list', weekOffset = 0, financePeriod = 'all', financeKind = 'all';
+let agendaView = 'list', weekOffset = 0, financePeriod = 'all', financeKind = 'all', projectKindFilter = 'all';
 const STAGES = ['Produção', 'Captação', 'Edição', 'Afinação', 'Mixagem', 'Masterização', 'Entregue'];
+const normalizeProjectKind = kind => ['Mixagem', 'Masterização', 'Mixagem e masterização'].includes(kind)
+  ? 'Mixagem e masterização' : kind;
 const stageOf = p => STAGES.includes(p?.stage) ? p.stage : 'Produção';
 const reservedHours = pid => data.bookings
   .filter(b => String(b.project_id) === String(pid))
@@ -236,11 +238,23 @@ const projectItem = p =>
   <span class="actions"><button class="secondary" data-open-project="${esc(p.id)}">Abrir</button>${admin() ? `<button class="secondary" data-open-finance="${esc(p.id)}">Financeiro</button>` : ''}${canEdit(p) ? `<button class="secondary" data-edit-project="${esc(p.id)}">Editar</button>` : ''}${admin() ? `<button class="danger" data-delete-project="${esc(p.id)}">Apagar</button>` : ''}</span></div>`;
 
 function projects() {
+  const kinds = [...new Set([...PROJECT_KINDS,
+    ...data.projects.map(p => normalizeProjectKind(String(p.kind || '').trim())).filter(Boolean),
+    ...(data.projects.some(p => !String(p.kind || '').trim()) ? ['Sem modalidade'] : [])])];
+  const selectedKind = kinds.includes(projectKindFilter) ? projectKindFilter : 'all';
   const list = data.projects.filter(p => matches(searchProjects, p.name,
-    data.clients.find(c => c.id === p.client_id)?.name, p.status, stageOf(p), p.detail));
-  return `<div class="toolbar"><button data-form="project">+ Novo projeto</button></div>
+    data.clients.find(c => c.id === p.client_id)?.name, p.status, stageOf(p), p.detail,
+    normalizeProjectKind(String(p.kind || '').trim()))
+    && (selectedKind === 'all'
+      || (normalizeProjectKind(String(p.kind || '').trim()) || 'Sem modalidade') === selectedKind));
+  return `<div class="toolbar"><button data-form="project">+ Novo projeto</button>
+      <label>Tipo de serviço
+      <select data-project-kind="1">
+        <option value="all"${selectedKind === 'all' ? ' selected' : ''}>Todos os serviços</option>
+        ${kinds.map(kind => `<option value="${esc(kind)}"${selectedKind === kind ? ' selected' : ''}>${esc(kind)}</option>`).join('')}
+      </select></label></div>
     ${searchBox('projects', searchProjects, 'Buscar projeto, cliente, status ou etapa...')}
-    <div class="card"><h2>Projetos</h2>${list.map(projectItem).join('') || 'Nenhum projeto encontrado.'}</div>`;
+    <div class="card"><h2>Projetos (${list.length})</h2>${list.map(projectItem).join('') || 'Nenhum projeto encontrado neste filtro.'}</div>`;
 }
 
 function ongoing() {
@@ -451,8 +465,7 @@ function financeReport() {
   const inPeriod = x => financePeriod === 'all' || monthOf(x) === financePeriod;
   const RENTALS_KIND = 'Ensaios / locações';
   const projectById = id => data.projects.find(p => String(p.id) === String(id));
-  const normalizeKind = kind => ['Mixagem', 'Masterização', 'Mixagem e masterização'].includes(kind)
-    ? 'Mixagem e masterização' : kind;
+  const normalizeKind = normalizeProjectKind;
   const kindOfProject = pid => normalizeKind(String(projectById(pid)?.kind || '').trim()) || 'Sem modalidade';
   const kindOfBooking = b => b.project_id ? kindOfProject(b.project_id) : RENTALS_KIND;
   const hasNoKind = data.projects.some(p => !String(p.kind || '').trim())
@@ -722,6 +735,7 @@ function render() {
   document.querySelectorAll('[data-finance-period]').forEach(e => e.onchange = () => { financePeriod = e.value; render(); });
   document.querySelectorAll('[data-finance-kind]').forEach(e => e.onchange = () => { financeKind = e.value; render(); });
   document.querySelectorAll('[data-finance-kind-set]').forEach(e => e.onclick = () => { financeKind = e.dataset.financeKindSet; render(); });
+  document.querySelectorAll('[data-project-kind]').forEach(e => e.onchange = () => { projectKindFilter = e.value; render(); });
   document.querySelectorAll('[data-search]').forEach(e => e.oninput = () => {
     const key = e.dataset.search, value = e.value, pos = e.selectionStart;
     if (key === 'clients') searchClients = value;
