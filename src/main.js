@@ -505,6 +505,23 @@ function financeReport() {
     if (e.paid) row.costsPaid += Number(e.amount);
     else row.toPay += Number(e.amount);
   }
+  if (financePeriod === 'all') {
+    // No geral, o "a receber" de cada tipo é o restante do contratado
+    // (os recebimentos pendentes lançados já fazem parte desse restante).
+    const contractByKind = {}, receivedByKind = {};
+    for (const f of data.project_finance) {
+      const kind = kindOfProject(f.project_id);
+      contractByKind[kind] = (contractByKind[kind] || 0) + Number(f.contract_amount || 0);
+    }
+    for (const r of data.project_receipts.filter(x => x.received)) {
+      const kind = kindOfProject(r.project_id);
+      receivedByKind[kind] = (receivedByKind[kind] || 0) + Number(r.amount);
+    }
+    for (const [kind, total] of Object.entries(contractByKind)) {
+      const row = kindRow(kind);
+      row.toReceive = Math.max(row.toReceive, total - (receivedByKind[kind] || 0), 0);
+    }
+  }
   const kindRows = Object.entries(byKind)
     .filter(([, v]) => v.received || v.costsPaid || v.toReceive || v.toPay)
     .sort((a, b) => (b[1].received - b[1].costsPaid) - (a[1].received - a[1].costsPaid)
