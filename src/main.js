@@ -239,24 +239,43 @@ const projectItem = p =>
   `<div class="item ${dueInfo(p.deadline, isClosedProject(p)).cls}"><div><button type="button" class="linklike" data-open-project="${esc(p.id)}"><b>${esc(p.name)}</b></button><span>${esc(data.clients.find(c => c.id === p.client_id)?.name || '')} · ${esc(p.kind)}${p.detail ? ' — ' + esc(p.detail) : ''} · ${esc(p.tracks)} faixa(s) · ${esc(p.status)} · <b class="stage">${esc(stageOf(p))}</b>${p.deadline ? ' · Prazo: ' + esc(String(p.deadline).slice(0, 10)) : ''}${dueInfo(p.deadline, isClosedProject(p)).label}${reservedHours(p.id) || p.studio_hours ? ` · Estúdio: ${fmtHours(reservedHours(p.id))} reservadas${p.studio_hours ? ' de ' + fmtHours(p.studio_hours) + ' contratadas' : ''}` : ''}</span></div>
   <span class="actions"><button class="secondary" data-open-project="${esc(p.id)}">Abrir</button>${admin() ? `<button class="secondary" data-open-finance="${esc(p.id)}">Financeiro</button>` : ''}${canEdit(p) ? `<button class="secondary" data-edit-project="${esc(p.id)}">Editar</button>` : ''}${admin() ? `<button class="danger" data-delete-project="${esc(p.id)}">Apagar</button>` : ''}</span></div>`;
 
-function projects() {
+const projectKindFilterUi = () => {
   const kinds = [...new Set([...PROJECT_KINDS,
     ...data.projects.map(p => normalizeProjectKind(String(p.kind || '').trim())).filter(Boolean),
     ...(data.projects.some(p => !String(p.kind || '').trim()) ? ['Sem modalidade'] : [])])];
   const selectedKind = kinds.includes(projectKindFilter) ? projectKindFilter : 'all';
-  const list = data.projects.filter(p => matches(searchProjects, p.name,
-    data.clients.find(c => c.id === p.client_id)?.name, p.status, stageOf(p), p.detail,
-    normalizeProjectKind(String(p.kind || '').trim()))
-    && (selectedKind === 'all'
-      || (normalizeProjectKind(String(p.kind || '').trim()) || 'Sem modalidade') === selectedKind));
-  return `<div class="toolbar"><button data-form="project">+ Novo projeto</button>
-      <label>Tipo de serviço
+  return { kinds, selectedKind };
+};
+const matchesProjectFilters = (p, selectedKind) => matches(searchProjects, p.name,
+  data.clients.find(c => c.id === p.client_id)?.name, p.status, stageOf(p), p.detail,
+  normalizeProjectKind(String(p.kind || '').trim()))
+  && (selectedKind === 'all'
+    || (normalizeProjectKind(String(p.kind || '').trim()) || 'Sem modalidade') === selectedKind);
+const projectKindSelect = ({ kinds, selectedKind }) => `<label>Tipo de serviço
       <select data-project-kind="1">
         <option value="all"${selectedKind === 'all' ? ' selected' : ''}>Todos os serviços</option>
         ${kinds.map(kind => `<option value="${esc(kind)}"${selectedKind === kind ? ' selected' : ''}>${esc(kind)}</option>`).join('')}
-      </select></label></div>
+      </select></label>`;
+
+function projects() {
+  const filter = projectKindFilterUi();
+  const list = data.projects.filter(p => matchesProjectFilters(p, filter.selectedKind));
+  return `<div class="toolbar"><button data-form="project">+ Novo projeto</button>
+      ${projectKindSelect(filter)}</div>
     ${searchBox('projects', searchProjects, 'Buscar projeto, cliente, status ou etapa...')}
     <div class="card"><h2>Projetos (${list.length})</h2>${list.map(projectItem).join('') || 'Nenhum projeto encontrado neste filtro.'}</div>`;
+}
+
+function delivered() {
+  const filter = projectKindFilterUi();
+  const list = data.projects.slice().reverse()
+    .filter(p => isDoneProject(p) && p.status !== 'Arquivado'
+      && matchesProjectFilters(p, filter.selectedKind));
+  return `<div class="toolbar">${projectKindSelect(filter)}</div>
+    ${searchBox('projects', searchProjects, 'Buscar projeto entregue, cliente ou serviço...')}
+    <div class="card"><h2>Entregues (${list.length})</h2>
+    <p>Trabalhos com etapa Entregue ou status Concluído.</p>
+    ${list.map(projectItem).join('') || 'Nenhum projeto entregue neste filtro.'}</div>`;
 }
 
 function ongoing() {
@@ -676,7 +695,7 @@ function entryForm(pid, entry = null) {
   }, async () => { await load(); showFinance(pid); });
 }
 
-const sections = [['dashboard', 'Painel'], ['clients', 'Clientes'], ['projects', 'Projetos'], ['ongoing', 'Em andamento'], ['tasks', 'Tarefas'], ['bookings', 'Agenda'], ['rentals', 'Ensaios'], ['rooms', 'Salas'], ['finance', 'Financeiro']];
+const sections = [['dashboard', 'Painel'], ['clients', 'Clientes'], ['projects', 'Projetos'], ['ongoing', 'Em andamento'], ['delivered', 'Entregues'], ['tasks', 'Tarefas'], ['bookings', 'Agenda'], ['rentals', 'Ensaios'], ['rooms', 'Salas'], ['finance', 'Financeiro']];
 
 function receiptForm(pid, receipt = null) {
   const fields = field('Descrição', 'label', 'text', `value="${esc(receipt?.label || '')}" placeholder="Ex.: Entrada 50%, parcela final"`)
@@ -695,7 +714,7 @@ function render() {
   root.innerHTML = `${head('Gestão colaborativa do estúdio')}
     <nav>${sections.filter(x => x[0] !== 'finance' || admin()).map(([id, n]) =>
       `<button class="${id === tab ? 'active' : ''}" data-tab="${id}">${n}</button>`).join('')}</nav>
-    <main>${({ dashboard, clients, clientDetail, projects, ongoing, projectDetail, tasks, bookings, rentals, rooms, finance }[tab] || dashboard)()}</main>
+    <main>${({ dashboard, clients, clientDetail, projects, ongoing, delivered, projectDetail, tasks, bookings, rentals, rooms, finance }[tab] || dashboard)()}</main>
     <footer>DR5 Manager — aplicativo on-line • Os dados são compartilhados pelo Supabase.</footer><div id="modalRoot"></div>`;
   document.querySelector('#logout').onclick = () => db.auth.signOut().then(() => { me = null; profile = null; loginPage(); });
   document.querySelectorAll('[data-tab]').forEach(e => e.onclick = () => { tab = e.dataset.tab; render(); });
