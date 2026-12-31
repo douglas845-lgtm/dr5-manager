@@ -14,7 +14,7 @@ let selectedClientId = '';
 let financePid = '';
 let backTab = 'projects';
 let searchClients = '', searchProjects = '', searchTasks = '', taskAssigneeFilter = '';
-let agendaView = 'list', weekOffset = 0, financePeriod = 'all';
+let agendaView = 'list', weekOffset = 0, financePeriod = 'all', financeKind = 'all';
 const STAGES = ['Produção', 'Captação', 'Edição', 'Afinação', 'Mixagem', 'Masterização', 'Entregue'];
 const stageOf = p => STAGES.includes(p?.stage) ? p.stage : 'Produção';
 const reservedHours = pid => data.bookings
@@ -449,18 +449,66 @@ function financeReport() {
       .toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
   };
   const inPeriod = x => financePeriod === 'all' || monthOf(x) === financePeriod;
-  const receipts = data.project_receipts.filter(inPeriod);
-  const entries = data.finance_entries.filter(inPeriod);
-  const rentalsInPeriod = data.bookings.filter(b => Number(b.amount) > 0
+  const RENTALS_KIND = 'Ensaios / locações';
+  const projectById = id => data.projects.find(p => String(p.id) === String(id));
+  const kindOfProject = pid => String(projectById(pid)?.kind || '').trim() || 'Sem modalidade';
+  const kindOfBooking = b => b.project_id ? kindOfProject(b.project_id) : RENTALS_KIND;
+  const hasNoKind = data.projects.some(p => !String(p.kind || '').trim())
+    || [...data.project_receipts, ...data.finance_entries].some(x => !projectById(x.project_id));
+  const kinds = [...new Set([...PROJECT_KINDS,
+    ...data.projects.map(p => String(p.kind || '').trim()).filter(Boolean),
+    RENTALS_KIND,
+    ...(hasNoKind ? ['Sem modalidade'] : [])])];
+  const selectedKind = kinds.includes(financeKind) ? financeKind : 'all';
+  const inKind = kind => selectedKind === 'all' || kind === selectedKind;
+
+  const periodReceipts = data.project_receipts.filter(inPeriod);
+  const periodEntries = data.finance_entries.filter(inPeriod);
+  const periodRentals = data.bookings.filter(b => Number(b.amount) > 0
     && (financePeriod === 'all' || String(b.starts_at).slice(0, 7) === financePeriod));
+  const receipts = periodReceipts.filter(r => inKind(kindOfProject(r.project_id)));
+  const entries = periodEntries.filter(e => inKind(kindOfProject(e.project_id)));
+  const rentalsInPeriod = periodRentals.filter(b => inKind(kindOfBooking(b)));
   const rentalsReceived = rentalsInPeriod.filter(b => b.paid).reduce((s, b) => s + Number(b.amount), 0);
   const rentalsPending = rentalsInPeriod.filter(b => !b.paid).reduce((s, b) => s + Number(b.amount), 0);
   const received = receipts.filter(r => r.received).reduce((s, r) => s + Number(r.amount), 0) + rentalsReceived;
   const pendingReceipts = receipts.filter(r => !r.received).reduce((s, r) => s + Number(r.amount), 0) + rentalsPending;
   const costs = entries.reduce((s, r) => s + Number(r.amount), 0);
   const costsPaid = entries.filter(e => e.paid).reduce((s, r) => s + Number(r.amount), 0);
-  const contract = data.project_finance.reduce((s, f) => s + Number(f.contract_amount || 0), 0);
-  const allReceived = data.project_receipts.filter(r => r.received).reduce((s, r) => s + Number(r.amount), 0);
+  const standaloneRentals = data.bookings.filter(b => Number(b.amount) > 0 && !b.project_id);
+  const contract = selectedKind === RENTALS_KIND
+    ? standaloneRentals.reduce((s, b) => s + Number(b.amount), 0)
+    : data.project_finance
+      .filter(f => inKind(kindOfProject(f.project_id)))
+      .reduce((s, f) => s + Number(f.contract_amount || 0), 0);
+  const allReceived = selectedKind === RENTALS_KIND
+    ? standaloneRentals.filter(b => b.paid).reduce((s, b) => s + Number(b.amount), 0)
+    : data.project_receipts
+      .filter(r => r.received && inKind(kindOfProject(r.project_id)))
+      .reduce((s, r) => s + Number(r.amount), 0);
+
+  const byKind = {};
+  const kindRow = kind => byKind[kind] = byKind[kind]
+    || { received: 0, costsPaid: 0, toReceive: 0, toPay: 0 };
+  for (const r of periodReceipts) {
+    const row = kindRow(kindOfProject(r.project_id));
+    if (r.received) row.received += Number(r.amount);
+    else row.toReceive += Number(r.amount);
+  }
+  for (const b of periodRentals) {
+    const row = kindRow(kindOfBooking(b));
+    if (b.paid) row.received += Number(b.amount);
+    else row.toReceive += Number(b.amount);
+  }
+  for (const e of periodEntries) {
+    const row = kindRow(kindOfProject(e.project_id));
+    if (e.paid) row.costsPaid += Number(e.amount);
+    else row.toPay += Number(e.amount);
+  }
+  const kindRows = Object.entries(byKind)
+    .filter(([, v]) => v.received || v.costsPaid || v.toReceive || v.toPay)
+    .sort((a, b) => (b[1].received - b[1].costsPaid) - (a[1].received - a[1].costsPaid)
+      || b[1].received - a[1].received);
 
   const byPerson = {};
   for (const e of entries) {
@@ -476,22 +524,33 @@ function financeReport() {
       <select data-finance-period="1">
         <option value="all"${financePeriod === 'all' ? ' selected' : ''}>Geral (tudo)</option>
         ${months.map(m => `<option value="${m}"${financePeriod === m ? ' selected' : ''}>${esc(monthLabel(m))}</option>`).join('')}
+      </select></label>
+      <label>Tipo de serviço
+      <select data-finance-kind="1">
+        <option value="all"${selectedKind === 'all' ? ' selected' : ''}>Todos os serviços</option>
+        ${kinds.map(kind => `<option value="${esc(kind)}"${selectedKind === kind ? ' selected' : ''}>${esc(kind)}</option>`).join('')}
       </select></label></div>
     <div class="stats">
       <div class="card"><b>${cash(received)}</b><span>Recebido dos clientes</span></div>
-      ${rentalsReceived || rentalsPending ? `<div class="card"><b>${cash(rentalsReceived)}</b><span>De ensaios/locações (recebido)</span></div>` : ''}
+      ${(rentalsReceived || rentalsPending) && selectedKind !== RENTALS_KIND ? `<div class="card"><b>${cash(rentalsReceived)}</b><span>De ensaios/locações (recebido)</span></div>` : ''}
       <div class="card"><b>${cash(costsPaid)}</b><span>Cachês e custos pagos</span></div>
       <div class="card"><b>${cash(received - costsPaid)}</b><span>Ficou com o estúdio (caixa)</span></div>
       <div class="card"><b>${cash(costs - costsPaid)}</b><span>A pagar</span></div>
       ${pendingReceipts ? `<div class="card"><b>${cash(pendingReceipts)}</b><span>Recebimentos pendentes</span></div>` : ''}
-      ${financePeriod === 'all' ? `<div class="card"><b>${cash(contract)}</b><span>Total contratado</span></div>
+      ${financePeriod === 'all' ? `<div class="card"><b>${cash(contract)}</b><span>${selectedKind === RENTALS_KIND ? 'Total de ensaios/locações' : 'Total contratado'}</span></div>
       <div class="card"><b>${cash(contract - allReceived)}</b><span>Restante a receber</span></div>
       <div class="card"><b>${cash(contract - costs)}</b><span>Margem estimada</span></div>` : ''}
     </div>
+    <h3>Caixa por tipo de serviço</h3>
+    ${kindRows.map(([kind, v]) => `<div class="item"><div><b>${esc(kind)}</b>
+      <span>caixa <b>${cash(v.received - v.costsPaid)}</b> · recebido ${cash(v.received)} · custos pagos ${cash(v.costsPaid)} · a receber ${cash(v.toReceive)} · a pagar ${cash(v.toPay)}</span></div>
+      <span class="actions"><button class="secondary" data-finance-kind-set="${esc(kind)}">${selectedKind === kind ? 'Filtrado ✓' : 'Filtrar'}</button></span></div>`).join('')
+      || '<p>Nenhum movimento financeiro neste período.</p>'}
+    <p><small>O caixa de cada tipo é o recebido menos os cachês e custos pagos daquele tipo. Ensaios/locações sem projeto entram separados.</small></p>
     <h3>Quanto cada um recebeu</h3>
     ${people.map(([who, v]) => `<div class="item"><div><b>${esc(who)}</b>
       <span>total ${cash(v.total)} · pago ${cash(v.paid)} · a pagar ${cash(v.total - v.paid)}</span></div></div>`).join('')
-      || '<p>Nenhum cachê ou custo neste período.</p>'}
+      || '<p>Nenhum cachê ou custo neste filtro.</p>'}
     <p><small>Nos lançamentos de custo, escolha em “Pago a” quem recebeu. Lançamentos antigos entram pelo nome da descrição.</small></p>
   </div>`;
 }
@@ -642,6 +701,8 @@ function render() {
     await refresh();
   });
   document.querySelectorAll('[data-finance-period]').forEach(e => e.onchange = () => { financePeriod = e.value; render(); });
+  document.querySelectorAll('[data-finance-kind]').forEach(e => e.onchange = () => { financeKind = e.value; render(); });
+  document.querySelectorAll('[data-finance-kind-set]').forEach(e => e.onclick = () => { financeKind = e.dataset.financeKindSet; render(); });
   document.querySelectorAll('[data-search]').forEach(e => e.oninput = () => {
     const key = e.dataset.search, value = e.value, pos = e.selectionStart;
     if (key === 'clients') searchClients = value;
