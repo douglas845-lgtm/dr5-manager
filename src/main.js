@@ -19,6 +19,8 @@ const STAGES = ['Produção', 'Captação', 'Edição', 'Afinação', 'Mixagem',
 const normalizeProjectKind = kind => ['Mixagem', 'Masterização', 'Mixagem e masterização'].includes(kind)
   ? 'Mixagem e masterização' : kind;
 const stageOf = p => STAGES.includes(p?.stage) ? p.stage : 'Produção';
+const isDoneProject = p => stageOf(p) === 'Entregue' || p?.status === 'Concluído';
+const isClosedProject = p => isDoneProject(p) || p?.status === 'Arquivado';
 const reservedHours = pid => data.bookings
   .filter(b => String(b.project_id) === String(pid))
   .reduce((s, b) => s + Math.max(0, (new Date(b.ends_at) - new Date(b.starts_at)) / 3600000), 0);
@@ -144,7 +146,7 @@ async function load() {
 }
 
 function dashboard() {
-  const ongoing = data.projects.filter(p => p.status !== 'Concluído' && p.status !== 'Arquivado').length;
+  const ongoing = data.projects.filter(p => !isClosedProject(p)).length;
   const pending = data.tasks.filter(t => t.status !== 'Concluída').length;
   const b = data.bookings.filter(x => x.starts_at >= new Date().toISOString()).length;
   const startOfDay = offset => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + offset); return d; };
@@ -156,7 +158,7 @@ function dashboard() {
     .filter(x => x.status !== 'Concluída' && x.deadline && new Date(String(x.deadline).slice(0, 10) + 'T00:00:00') <= startOfDay(3))
     .sort((a, b2) => String(a.deadline).localeCompare(String(b2.deadline)));
   const dueProjects = data.projects
-    .filter(p => p.status !== 'Concluído' && p.status !== 'Arquivado' && p.deadline
+    .filter(p => !isClosedProject(p) && p.deadline
       && new Date(String(p.deadline).slice(0, 10) + 'T00:00:00') <= startOfDay(7))
     .sort((a, b2) => String(a.deadline).localeCompare(String(b2.deadline)));
   let receivable = '';
@@ -205,8 +207,8 @@ function clientDetail() {
   const c = data.clients.find(x => String(x.id) === String(selectedClientId));
   if (!c) return '<div class="card"><h2>Cliente não encontrado</h2><button class="secondary" data-back-clients="1">‹ Voltar</button></div>';
   const projects = data.projects.filter(p => String(p.client_id) === String(c.id));
-  const ongoing = projects.filter(p => p.status !== 'Concluído' && p.status !== 'Arquivado');
-  const done = projects.filter(p => p.status === 'Concluído');
+  const ongoing = projects.filter(p => !isClosedProject(p));
+  const done = projects.filter(isDoneProject);
   const wa = waLink(c.contact, `Olá, ${c.name}! Aqui é do DR5 Estúdio.`);
   let financeSummary = '';
   if (admin()) {
@@ -234,7 +236,7 @@ function clientDetail() {
 }
 
 const projectItem = p =>
-  `<div class="item ${dueInfo(p.deadline, p.status === 'Concluído' || p.status === 'Arquivado').cls}"><div><button type="button" class="linklike" data-open-project="${esc(p.id)}"><b>${esc(p.name)}</b></button><span>${esc(data.clients.find(c => c.id === p.client_id)?.name || '')} · ${esc(p.kind)}${p.detail ? ' — ' + esc(p.detail) : ''} · ${esc(p.tracks)} faixa(s) · ${esc(p.status)} · <b class="stage">${esc(stageOf(p))}</b>${p.deadline ? ' · Prazo: ' + esc(String(p.deadline).slice(0, 10)) : ''}${dueInfo(p.deadline, p.status === 'Concluído' || p.status === 'Arquivado').label}${reservedHours(p.id) || p.studio_hours ? ` · Estúdio: ${fmtHours(reservedHours(p.id))} reservadas${p.studio_hours ? ' de ' + fmtHours(p.studio_hours) + ' contratadas' : ''}` : ''}</span></div>
+  `<div class="item ${dueInfo(p.deadline, isClosedProject(p)).cls}"><div><button type="button" class="linklike" data-open-project="${esc(p.id)}"><b>${esc(p.name)}</b></button><span>${esc(data.clients.find(c => c.id === p.client_id)?.name || '')} · ${esc(p.kind)}${p.detail ? ' — ' + esc(p.detail) : ''} · ${esc(p.tracks)} faixa(s) · ${esc(p.status)} · <b class="stage">${esc(stageOf(p))}</b>${p.deadline ? ' · Prazo: ' + esc(String(p.deadline).slice(0, 10)) : ''}${dueInfo(p.deadline, isClosedProject(p)).label}${reservedHours(p.id) || p.studio_hours ? ` · Estúdio: ${fmtHours(reservedHours(p.id))} reservadas${p.studio_hours ? ' de ' + fmtHours(p.studio_hours) + ' contratadas' : ''}` : ''}</span></div>
   <span class="actions"><button class="secondary" data-open-project="${esc(p.id)}">Abrir</button>${admin() ? `<button class="secondary" data-open-finance="${esc(p.id)}">Financeiro</button>` : ''}${canEdit(p) ? `<button class="secondary" data-edit-project="${esc(p.id)}">Editar</button>` : ''}${admin() ? `<button class="danger" data-delete-project="${esc(p.id)}">Apagar</button>` : ''}</span></div>`;
 
 function projects() {
@@ -258,7 +260,7 @@ function projects() {
 }
 
 function ongoing() {
-  const list = data.projects.filter(p => p.status !== 'Concluído' && p.status !== 'Arquivado'
+  const list = data.projects.filter(p => !isClosedProject(p)
     && matches(searchProjects, p.name, data.clients.find(c => c.id === p.client_id)?.name, p.status, stageOf(p), p.detail));
   const groups = STAGES.map(stage => {
     const inStage = list.filter(p => stageOf(p) === stage);
@@ -304,7 +306,7 @@ function projectDetail() {
       <p><b>Cliente:</b> ${esc(client?.name || '—')}${client?.contact ? ` · ${esc(client.contact)}` : ''}
         ${waLink(client?.contact, `Olá, ${client?.name || ''}! Aqui é do DR5 Estúdio, sobre o projeto ${p.name}.`)
           ? ` <a class="buttonlike secondary" href="${esc(waLink(client?.contact, `Olá, ${client?.name || ''}! Aqui é do DR5 Estúdio, sobre o projeto ${p.name}.`))}" target="_blank" rel="noopener">WhatsApp</a>` : ''}</p>
-      <p><b>Status:</b> ${esc(p.status)} · <b>Modalidade:</b> ${esc(p.kind)}${p.detail ? ' — ' + esc(p.detail) : ''} · <b>Faixas:</b> ${esc(p.tracks)}${p.deadline ? ` · <b>Prazo:</b> ${esc(String(p.deadline).slice(0, 10))}` : ''}${dueInfo(p.deadline, p.status === 'Concluído' || p.status === 'Arquivado').label}</p>
+      <p><b>Status:</b> ${esc(p.status)} · <b>Modalidade:</b> ${esc(p.kind)}${p.detail ? ' — ' + esc(p.detail) : ''} · <b>Faixas:</b> ${esc(p.tracks)}${p.deadline ? ` · <b>Prazo:</b> ${esc(String(p.deadline).slice(0, 10))}` : ''}${dueInfo(p.deadline, isClosedProject(p)).label}</p>
       <p><b>Tarefas:</b> ${done} de ${tasks.length} concluída(s)</p>
       <div class="toolbar"><label>Etapa de produção
         <select data-stage-select="${esc(p.id)}">${STAGES.map(s => `<option value="${esc(s)}"${s === stageOf(p) ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select></label>
