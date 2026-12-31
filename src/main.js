@@ -451,12 +451,14 @@ function financeReport() {
   const inPeriod = x => financePeriod === 'all' || monthOf(x) === financePeriod;
   const RENTALS_KIND = 'Ensaios / locações';
   const projectById = id => data.projects.find(p => String(p.id) === String(id));
-  const kindOfProject = pid => String(projectById(pid)?.kind || '').trim() || 'Sem modalidade';
+  const normalizeKind = kind => ['Mixagem', 'Masterização', 'Mixagem e masterização'].includes(kind)
+    ? 'Mixagem e masterização' : kind;
+  const kindOfProject = pid => normalizeKind(String(projectById(pid)?.kind || '').trim()) || 'Sem modalidade';
   const kindOfBooking = b => b.project_id ? kindOfProject(b.project_id) : RENTALS_KIND;
   const hasNoKind = data.projects.some(p => !String(p.kind || '').trim())
     || [...data.project_receipts, ...data.finance_entries].some(x => !projectById(x.project_id));
   const kinds = [...new Set([...PROJECT_KINDS,
-    ...data.projects.map(p => String(p.kind || '').trim()).filter(Boolean),
+    ...data.projects.map(p => normalizeKind(String(p.kind || '').trim())).filter(Boolean),
     RENTALS_KIND,
     ...(hasNoKind ? ['Sem modalidade'] : [])])];
   const selectedKind = kinds.includes(financeKind) ? financeKind : 'all';
@@ -818,7 +820,7 @@ function modal(title, fields, submit, onSuccess = null) {
 const field = (label, name, type = 'text', extra = '') => `<label>${label}<input name="${name}" type="${type}" ${extra} required></label>`;
 const select = (label, name, options, required = true) => `<label>${label}<select name="${name}"${required ? ' required' : ''}>${options}</select></label>`;
 
-const PROJECT_KINDS = ['CD promocional', 'EP / álbum', 'Single', 'Serviço avulso', 'Mixagem', 'Masterização', 'Afinação de voz', 'Locação do estúdio'];
+const PROJECT_KINDS = ['CD promocional', 'EP / álbum', 'Single', 'Serviço avulso', 'Mixagem e masterização', 'Afinação de voz', 'Locação do estúdio'];
 const PROJECT_STATUSES = ['Em andamento', 'Pendente', 'Em revisão', 'Concluído', 'Arquivado'];
 const TASK_STATUSES = ['Pendente', 'Em andamento', 'Bloqueada', 'Em revisão', 'Concluída'];
 const SERVICES = ['Produção musical', 'Captação', 'Edição', 'Afinação vocal', 'Mixagem', 'Masterização'];
